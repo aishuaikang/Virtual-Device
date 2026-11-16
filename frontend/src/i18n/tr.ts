@@ -43,7 +43,7 @@ const tr: Messages = {
     dataPort: "Veri portu", deviceID: "Cihaz kimliği", analysisDeviceIDs: "Cihaz kimlikleri (virgülle ayrılmış)",
     droneCount: "Hedef sayısı", heartbeatInterval: "Kalp atışı aralığı (s)", emptyPacketProb: "Boş paketler (%)",
     o3DataFile: "O3 / O4 veri dosyası", randomData: "Üretilen veriler", choose: "Seç",
-    bearing: "Yön (°, -1 geçersiz)", intervalMS: "Veri aralığı (ms)", level: "Tepe seviyesi (dBμV)",
+    bearing: "Anten yönü (°, -1 geçersiz)", compass: "Pusula yönü (°)", intervalMS: "Veri aralığı (ms)", level: "Tepe seviyesi (dBμV)",
     quality: "Yön bulma kalitesi (0–100)", responseDelay: "Yanıt gecikmesi (ms)",
     relay16Hint: "Platforma simülatörün IP adresi ve portuyla bir Yönlü Dar Bant modülü (tür 12) ekleyin. Modbus TCP, birim 1.",
     enableDevice: "Bu cihazı etkinleştir", enableModule: "{{name}} modülünü etkinleştir", enableFirst: "Önce bir modülü etkinleştirin",

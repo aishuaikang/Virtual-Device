@@ -43,7 +43,7 @@ const fr: Messages = {
     dataPort: "Port de données", deviceID: "Identifiant de l’appareil", analysisDeviceIDs: "Identifiants (séparés par des virgules)",
     droneCount: "Nombre de cibles", heartbeatInterval: "Intervalle des signaux de vie (s)", emptyPacketProb: "Paquets vides (%)",
     o3DataFile: "Fichier de données O3 / O4", randomData: "Données générées", choose: "Choisir",
-    bearing: "Relèvement (°, -1 invalide)", intervalMS: "Intervalle des données (ms)", level: "Niveau de crête (dBμV)",
+    bearing: "Relèvement d’antenne (°, -1 invalide)", compass: "Cap du compas (°)", intervalMS: "Intervalle des données (ms)", level: "Niveau de crête (dBμV)",
     quality: "Qualité de radiogoniométrie (0–100)", responseDelay: "Délai de réponse (ms)",
     relay16Hint: "Ajoutez un module de bande étroite directionnelle (type 12) sur la plateforme avec l’IP et le port du simulateur. Modbus TCP, unité 1.",
     enableDevice: "Activer cet appareil", enableModule: "Activer {{name}}", enableFirst: "Activez d’abord un module",

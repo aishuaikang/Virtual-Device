@@ -55,6 +55,7 @@ export default function DeviceTelemetry({
         {receiver?.running && (
           <code>
             {receiver.mode} · {t("runtime.task", { id: receiver.taskID })}
+            {receiver.frequencyHz > 0 && ` · ${receiver.frequencyHz / 1e6} MHz`}
           </code>
         )}
       </div>

@@ -26,6 +26,7 @@ type PrecisionDFSnapshot struct {
 	Running          bool     `json:"running"`
 	Mode             string   `json:"mode"`
 	TaskID           uint32   `json:"taskID"`
+	FrequencyHz      uint64   `json:"frequencyHz"`
 	ReceivedCommands uint64   `json:"receivedCommands"`
 	SentFrames       uint64   `json:"sentFrames"`
 	IQBytes          uint64   `json:"iqBytes"`
@@ -112,6 +113,7 @@ func (m *PrecisionDFModule) Snapshot() PrecisionDFSnapshot {
 		snapshot.DataConnected = s.data != nil
 		snapshot.ClientAddresses = []string{s.command.RemoteAddr().String()}
 		snapshot.Running = s.running
+		snapshot.FrequencyHz = s.task.frequency
 	}
 	return snapshot
 }
@@ -311,8 +313,12 @@ func (m *PrecisionDFModule) command(s *precisionDFSession, key, arg string) erro
 		}
 		s.taskID, s.running = m.status.TaskID, true
 	default:
-		if s.running && key != "GET:GNSS" && key != "GET:RAWGNSS" {
-			return fmt.Errorf("stop acquisition before changing receiver parameters")
+		if s.running {
+			switch key {
+			case "GET:GNSS", "GET:RAWGNSS", "AGC", "RFMO", "RFAT", "IFAT":
+			default:
+				return fmt.Errorf("stop acquisition before changing receiver parameters")
+			}
 		}
 		return s.task.configure(key, arg)
 	}

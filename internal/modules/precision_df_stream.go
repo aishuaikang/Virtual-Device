@@ -111,6 +111,7 @@ func (m *PrecisionDFModule) emit(s *precisionDFSession, cursor *precisionDFCurso
 	complete := false
 	switch p.mode {
 	case "SFDF":
+		f.CompassDeg = float32(m.cfg.CompassDeg)
 		f.Business, f.FrequencyHz = 0xd2, p.frequency
 		if p.continuous {
 			f.Business++
@@ -150,6 +151,7 @@ func (m *PrecisionDFModule) emit(s *precisionDFSession, cursor *precisionDFCurso
 		}
 		complete = true
 	case "PSCAN2":
+		f.CompassDeg = float32(m.cfg.CompassDeg)
 		f.Business, f.DataType, f.StartHz, f.EndHz = 0x90, 2, p.scanStart, p.scanEnd
 		if p.continuous {
 			f.Business++
@@ -231,7 +233,11 @@ func (m *PrecisionDFModule) level(p precisionDFTask, position float64) float64 {
 	peak := math.Exp(-math.Pow((position-0.5)/0.06, 2))
 	peak = max(peak, 0.8*math.Exp(-math.Pow((position-0.2)/0.03, 2)))
 	peak = max(peak, 0.9*math.Exp(-math.Pow((position-0.8)/0.04, 2)))
-	return m.cfg.LevelDBUV - float64(p.rfAttenuation+p.ifAttenuation) - 45 + 45*peak
+	attenuation := float64(p.rfAttenuation + p.ifAttenuation)
+	if p.agc {
+		attenuation = 0
+	}
+	return m.cfg.LevelDBUV - attenuation - 45 + 45*peak
 }
 
 func (m *PrecisionDFModule) spectrum(p precisionDFTask, offset, count, total uint64) []byte {
@@ -264,9 +270,10 @@ func precisionDFDegreesMinutes(value float64) float64 {
 func (m *PrecisionDFModule) gnssPayload(now time.Time) []byte {
 	payload := make([]byte, 40)
 	binary.LittleEndian.PutUint32(payload[:4], 1)
-	binary.LittleEndian.PutUint64(payload[4:12], math.Float64bits(precisionDFDegreesMinutes(m.position.Lng)))
-	binary.LittleEndian.PutUint64(payload[12:20], math.Float64bits(precisionDFDegreesMinutes(m.position.Lat)))
+	binary.LittleEndian.PutUint64(payload[4:12], math.Float64bits(m.position.Lng))
+	binary.LittleEndian.PutUint64(payload[12:20], math.Float64bits(m.position.Lat))
 	binary.LittleEndian.PutUint32(payload[20:24], math.Float32bits(50))
+	binary.LittleEndian.PutUint32(payload[28:32], math.Float32bits(-1))
 	binary.LittleEndian.PutUint32(payload[32:36], 12)
 	binary.LittleEndian.PutUint32(payload[36:40], uint32(now.Unix()))
 	return payload

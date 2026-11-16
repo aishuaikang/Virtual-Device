@@ -22,6 +22,11 @@ func startPrecisionDFTest(t *testing.T, bearing float64) *PrecisionDFModule {
 	t.Helper()
 	cfg := config.DefaultConfig().PrecisionDF
 	cfg.Host, cfg.CommandPort, cfg.DataPort, cfg.IntervalMS, cfg.BearingDeg = "127.0.0.1", 0, 0, 20, bearing
+	return startPrecisionDFConfigTest(t, cfg)
+}
+
+func startPrecisionDFConfigTest(t *testing.T, cfg config.PrecisionDFConfig) *PrecisionDFModule {
+	t.Helper()
 	m, err := NewPrecisionDFModule(cfg, config.GPS{Lat: 31.25, Lng: 121.5})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +138,52 @@ func readPrecisionDFTest(t *testing.T, conn net.Conn) protocol.PrecisionDFFrame 
 		Total: binary.LittleEndian.Uint64(h[92:100]), Index: binary.LittleEndian.Uint64(h[100:108]),
 		StartHz: math.Float64frombits(binary.LittleEndian.Uint64(h[184:192])),
 		EndHz:   math.Float64frombits(binary.LittleEndian.Uint64(h[192:200])), Payload: payload,
-		Timestamp: time.Unix(int64(u(h[80:84])), int64(u(h[84:88]))).UTC(),
+		CompassDeg: math.Float32frombits(u(h[200:204])),
+		Timestamp:  time.Unix(int64(u(h[80:84])), int64(u(h[84:88]))).UTC(),
+	}
+}
+
+func TestPrecisionDFTargetRotationStartsImmediately(t *testing.T) {
+	cfg := config.DefaultConfig().PrecisionDF
+	cfg.Host, cfg.CommandPort, cfg.DataPort = "127.0.0.1", 0, 0
+	cfg.IntervalMS, cfg.BearingDeg, cfg.CompassDeg = 5000, 350, 20
+	m := startPrecisionDFConfigTest(t, cfg)
+	command, data := connectPrecisionDFTest(t, m)
+	for i, frequency := range []uint64{315000000, 5800000000, 315000000} {
+		for _, cmd := range []string{
+			"CLR", "MODE FFM", "MODE SFDF", "AGC OFF", "RFMO NORMAL", "RFAT 0", "IFAT 0",
+			fmt.Sprintf("SFDF:CFG %d,20000000,256,1,0", frequency),
+		} {
+			precisionDFCommandTest(t, command, cmd)
+		}
+		if i == 1 {
+			for _, cmd := range []string{"AGC ON", "TRIG:SW ON", "TRIG:TYPE GPIO", "TRIG:CON RISE"} {
+				precisionDFCommandTest(t, command, cmd)
+			}
+		} else {
+			precisionDFCommandTest(t, command, "TRIG:SW OFF")
+		}
+		if err := data.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		precisionDFCommandTest(t, command, "START 1,DF")
+		for _, dataType := range []uint32{2, 103} {
+			f := readPrecisionDFTest(t, data)
+			if f.TaskID != uint32(i+1) || f.FrequencyHz != frequency || f.DataType != dataType ||
+				f.Business != 0xd3 || f.CompassDeg != 20 {
+				t.Fatalf("rotation produced a stale or incorrect frame: %+v", f)
+			}
+			if dataType == 103 && math.Float32frombits(binary.LittleEndian.Uint32(f.Payload)) != 350 {
+				t.Fatal("compass heading must not alter the raw antenna bearing")
+			}
+		}
+		if snapshot := m.Snapshot(); !snapshot.Running || snapshot.FrequencyHz != frequency || snapshot.TaskID != uint32(i+1) {
+			t.Fatalf("runtime does not identify the current target frequency: %+v", snapshot)
+		}
+		precisionDFCommandTest(t, command, "ABOR 1,DF")
+		if m.Snapshot().Running {
+			t.Fatal("receiver did not stop before the next target")
+		}
 	}
 }
 

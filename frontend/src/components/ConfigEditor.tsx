@@ -365,6 +365,15 @@ export default function ConfigEditor({
               disabled={disabled}
             />
             <NumberField
+              label={t("config.compass")}
+              value={cfg.precision_df.compass_deg}
+              onChange={(compass_deg) => patch("precision_df", { compass_deg })}
+              min={0}
+              max={359.99}
+              step={0.1}
+              disabled={disabled}
+            />
+            <NumberField
               label={t("config.intervalMS")}
               value={cfg.precision_df.interval_ms}
               onChange={(interval_ms) => patch("precision_df", { interval_ms })}

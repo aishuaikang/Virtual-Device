@@ -104,12 +104,13 @@ func TestPrecisionDFConfigDefaultsAndRoundTrip(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"precision_df":null}`), &legacy); err != nil {
 		t.Fatal(err)
 	}
-	if legacy.PrecisionDF.Enabled || legacy.PrecisionDF.CommandPort != 10087 || legacy.PrecisionDF.DataPort != 10088 || legacy.PrecisionDF.IntervalMS != 200 {
+	if legacy.PrecisionDF.Enabled || legacy.PrecisionDF.CommandPort != 10087 || legacy.PrecisionDF.DataPort != 10088 || legacy.PrecisionDF.IntervalMS != 200 || legacy.PrecisionDF.CompassDeg != 0 {
 		t.Fatalf("invalid legacy defaults: %+v", legacy.PrecisionDF)
 	}
 	cfg := DefaultConfig()
 	cfg.PrecisionDF.Enabled = true
 	cfg.PrecisionDF.BearingDeg = 0
+	cfg.PrecisionDF.CompassDeg = 195.4
 	cfg.PrecisionDF.LevelDBUV = 0
 	cfg.PrecisionDF.Quality = 0
 	raw, err := json.Marshal(cfg)
@@ -135,6 +136,10 @@ func TestValidatePrecisionDFConfig(t *testing.T) {
 		{"too fast", func(c *PrecisionDFConfig) { c.IntervalMS = 19 }},
 		{"invalid angle", func(c *PrecisionDFConfig) { c.BearingDeg = 360 }},
 		{"nonfinite angle", func(c *PrecisionDFConfig) { c.BearingDeg = math.NaN() }},
+		{"negative compass", func(c *PrecisionDFConfig) { c.CompassDeg = -1 }},
+		{"full turn compass", func(c *PrecisionDFConfig) { c.CompassDeg = 360 }},
+		{"nonfinite compass", func(c *PrecisionDFConfig) { c.CompassDeg = math.NaN() }},
+		{"infinite compass", func(c *PrecisionDFConfig) { c.CompassDeg = math.Inf(1) }},
 		{"nonfinite level", func(c *PrecisionDFConfig) { c.LevelDBUV = math.Inf(1) }},
 		{"invalid quality", func(c *PrecisionDFConfig) { c.Quality = 101 }},
 	} {
