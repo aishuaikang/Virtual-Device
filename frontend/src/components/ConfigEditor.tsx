@@ -42,14 +42,21 @@ export default function ConfigEditor({
   const items = detections(cfg);
   const index = Math.min(detectionIndex, items.length - 1);
   const detection = items[index];
-  const connectionConfig = device === "detection" ? detection : cfg[device];
+  const isUDPAnalysis = cfg.analysis.transport === "udp_server";
+  const isUDPServer = device === "detection" || (device === "analysis" && isUDPAnalysis);
+  const analysisListenHost = cfg.analysis.listen_host ?? "127.0.0.1";
+  const connectionConfig = device === "detection"
+    ? detection
+    : device === "analysis" && isUDPAnalysis
+      ? { host: analysisListenHost, port: cfg.analysis.port }
+      : cfg[device];
   const isTCPClient = "hosts" in connectionConfig;
   const connectionType = isTCPClient
     ? "client"
-    : device === "detection" ? "udp" : "server";
+    : isUDPServer ? "udp" : "server";
   const connectionRole = isTCPClient
     ? "TCP Client"
-    : device === "detection" ? "UDP Server" : "TCP Server";
+    : isUDPServer ? "UDP Server" : "TCP Server";
   const interfaceIPs = localIPs.filter((ip) => !ip.startsWith("127.") && ip !== "::1");
 
   useEffect(() => {
@@ -245,6 +252,15 @@ export default function ConfigEditor({
               min={1}
               disabled={disabled}
             />
+            <NumberField
+              label={t("config.rebootOfflineSeconds")}
+              value={detection.reboot_offline_seconds}
+              onChange={(reboot_offline_seconds) =>
+                patchDetection({ reboot_offline_seconds })
+              }
+              min={1}
+              disabled={disabled}
+            />
           </Advanced>
         </>
       )}
@@ -252,11 +268,35 @@ export default function ConfigEditor({
       {device === "analysis" && (
         <>
           <div className="form-grid">
-            <HostsField
-              value={cfg.analysis.hosts ?? []}
-              onChange={(hosts) => patch("analysis", { hosts })}
-              disabled={disabled}
-            />
+            <div className="field-wide">
+              <Field label={t("config.transport")}>
+                <Select
+                  aria-label={t("config.transport")}
+                  value={isUDPAnalysis ? "udp_server" : "tcp_client"}
+                  onChange={(transport) => patch("analysis", { transport })}
+                  options={[
+                    { value: "tcp_client", label: "TCP Client" },
+                    { value: "udp_server", label: "UDP Server" },
+                  ]}
+                  disabled={disabled}
+                />
+              </Field>
+            </div>
+            {isUDPAnalysis ? (
+              <TextField
+                label={t("config.listenHost")}
+                value={analysisListenHost}
+                onChange={(listen_host) => patch("analysis", { listen_host })}
+                options={addressOptions}
+                disabled={disabled}
+              />
+            ) : (
+              <HostsField
+                value={cfg.analysis.hosts ?? []}
+                onChange={(hosts) => patch("analysis", { hosts })}
+                disabled={disabled}
+              />
+            )}
             <NumberField
               label={t("config.port")}
               value={cfg.analysis.port}
@@ -289,6 +329,15 @@ export default function ConfigEditor({
               }
               min={0}
               max={100}
+              disabled={disabled}
+            />
+            <NumberField
+              label={t("config.rebootOfflineSeconds")}
+              value={cfg.analysis.reboot_offline_seconds}
+              onChange={(reboot_offline_seconds) =>
+                patch("analysis", { reboot_offline_seconds })
+              }
+              min={1}
               disabled={disabled}
             />
             <Field label={t("config.o3DataFile")}>

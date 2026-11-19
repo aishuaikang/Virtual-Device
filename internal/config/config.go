@@ -29,6 +29,14 @@ type PredefinedDrone struct {
 // AnalysisConfigPushType 分析配置推送类型
 type AnalysisConfigPushType string
 
+const (
+	AnalysisTransportTCPClient = "tcp_client"
+	AnalysisTransportUDPServer = "udp_server"
+)
+
+// DefaultRebootOfflineSeconds is the default time a simulated module stays offline during reboot.
+const DefaultRebootOfflineSeconds = 45
+
 // BaseConfig 基础配置（用于FPV模块）
 type BaseConfig struct {
 	Enabled  bool     `json:"enabled"`  // 是否启用模块
@@ -39,23 +47,27 @@ type BaseConfig struct {
 
 // AnalysisConfig 解析模块配置（带空包概率）
 type AnalysisConfig struct {
-	Enabled                bool     `json:"enabled"`                  // 是否启用模块
-	DeviceID               string   `json:"deviceID"`                 // 设备ID，多个用逗号分隔
-	DroneCount             int      `json:"drone_count"`              // 解析模块无人机总数
-	Hosts                  []string `json:"hosts"`                    // 多个服务器地址
+	Enabled                bool     `json:"enabled"`     // 是否启用模块
+	DeviceID               string   `json:"deviceID"`    // 设备ID，多个用逗号分隔
+	DroneCount             int      `json:"drone_count"` // 解析模块无人机总数
+	Transport              string   `json:"transport"`
+	Hosts                  []string `json:"hosts"` // 多个服务器地址
+	ListenHost             string   `json:"listen_host"`
 	Port                   int      `json:"port"`                     // 端口
+	RebootOfflineSeconds   uint32   `json:"reboot_offline_seconds"`   // 重启离线时长，单位秒
 	EmptyPacketProbability int      `json:"empty_packet_probability"` // 空数据包出现概率（0-100）
 	O3PlusO4DataFile       *string  `json:"o3_plus_o4_data_file"`     // O3+/O4预定义数据文件路径（可选，如果配置则按顺序发送）
 }
 
 // DetectionConfig 侦测模块配置
 type DetectionConfig struct {
-	Enabled           bool   `json:"enabled"`            // 是否启用模块
-	DeviceID          int    `json:"deviceID"`           // 设备ID
-	DroneCount        int    `json:"drone_count"`        // 侦测模块无人机总数
-	Host              string `json:"host"`               // 服务器地址（单个）
-	Port              int    `json:"port"`               // 端口
-	HeartbeatInterval int    `json:"heartbeat_interval"` // 心跳间隔，单位秒
+	Enabled              bool   `json:"enabled"`                // 是否启用模块
+	DeviceID             int    `json:"deviceID"`               // 设备ID
+	DroneCount           int    `json:"drone_count"`            // 侦测模块无人机总数
+	Host                 string `json:"host"`                   // 服务器地址（单个）
+	Port                 int    `json:"port"`                   // 端口
+	HeartbeatInterval    int    `json:"heartbeat_interval"`     // 心跳间隔，单位秒
+	RebootOfflineSeconds uint32 `json:"reboot_offline_seconds"` // 重启离线时长，单位秒
 }
 
 // DirectedStrikeConfig configures the simulated directed-strike TCP device.
@@ -114,8 +126,11 @@ func (c *AnalysisConfig) UnmarshalJSON(data []byte) error {
 		Enabled                *bool           `json:"enabled"`
 		DeviceID               json.RawMessage `json:"deviceID"`
 		DroneCount             int             `json:"drone_count"`
+		Transport              string          `json:"transport"`
 		Hosts                  []string        `json:"hosts"`
+		ListenHost             string          `json:"listen_host"`
 		Port                   int             `json:"port"`
+		RebootOfflineSeconds   uint32          `json:"reboot_offline_seconds"`
 		EmptyPacketProbability int             `json:"empty_packet_probability"`
 		O3PlusO4DataFile       *string         `json:"o3_plus_o4_data_file"`
 	}
@@ -141,8 +156,11 @@ func (c *AnalysisConfig) UnmarshalJSON(data []byte) error {
 		}
 	}
 	c.DroneCount = raw.DroneCount
+	c.Transport = raw.Transport
 	c.Hosts = raw.Hosts
+	c.ListenHost = raw.ListenHost
 	c.Port = raw.Port
+	c.RebootOfflineSeconds = raw.RebootOfflineSeconds
 	c.EmptyPacketProbability = raw.EmptyPacketProbability
 	c.O3PlusO4DataFile = raw.O3PlusO4DataFile
 	return nil
@@ -169,12 +187,13 @@ func (c *AnalysisConfig) DeviceIDs() ([]int, error) {
 
 func (c *DetectionConfig) UnmarshalJSON(data []byte) error {
 	type rawDetectionConfig struct {
-		Enabled           *bool  `json:"enabled"`
-		DeviceID          int    `json:"deviceID"`
-		DroneCount        int    `json:"drone_count"`
-		Host              string `json:"host"`
-		Port              int    `json:"port"`
-		HeartbeatInterval int    `json:"heartbeat_interval"`
+		Enabled              *bool  `json:"enabled"`
+		DeviceID             int    `json:"deviceID"`
+		DroneCount           int    `json:"drone_count"`
+		Host                 string `json:"host"`
+		Port                 int    `json:"port"`
+		HeartbeatInterval    int    `json:"heartbeat_interval"`
+		RebootOfflineSeconds uint32 `json:"reboot_offline_seconds"`
 	}
 
 	var raw rawDetectionConfig
@@ -191,6 +210,7 @@ func (c *DetectionConfig) UnmarshalJSON(data []byte) error {
 	c.Host = raw.Host
 	c.Port = raw.Port
 	c.HeartbeatInterval = raw.HeartbeatInterval
+	c.RebootOfflineSeconds = raw.RebootOfflineSeconds
 	return nil
 }
 
@@ -265,6 +285,9 @@ func normalizeDroneType(value string) string {
 
 func normalizeDetectionConfig(cfg *DetectionConfig) {
 	cfg.Host = strings.TrimSpace(cfg.Host)
+	if cfg.RebootOfflineSeconds == 0 {
+		cfg.RebootOfflineSeconds = DefaultRebootOfflineSeconds
+	}
 }
 
 // NormalizeConfig normalizes user-provided values into a stable in-memory form.
@@ -274,6 +297,16 @@ func NormalizeConfig(cfg *Config) {
 	}
 
 	cfg.Analysis.Hosts = normalizeHosts(cfg.Analysis.Hosts)
+	if cfg.Analysis.Transport == "" {
+		cfg.Analysis.Transport = AnalysisTransportTCPClient
+	}
+	cfg.Analysis.ListenHost = strings.TrimSpace(cfg.Analysis.ListenHost)
+	if cfg.Analysis.ListenHost == "" {
+		cfg.Analysis.ListenHost = "127.0.0.1"
+	}
+	if cfg.Analysis.RebootOfflineSeconds == 0 {
+		cfg.Analysis.RebootOfflineSeconds = DefaultRebootOfflineSeconds
+	}
 	normalizeDetectionConfig(&cfg.Detection)
 	cfg.FPV.Hosts = normalizeHosts(cfg.FPV.Hosts)
 	cfg.Jamming.normalize()
@@ -502,7 +535,9 @@ func DefaultConfig() *Config {
 			Enabled:                true,
 			DeviceID:               "3000",
 			DroneCount:             3,
+			Transport:              AnalysisTransportTCPClient,
 			Hosts:                  []string{"127.0.0.1"},
+			ListenHost:             "127.0.0.1",
 			Port:                   10002,
 			EmptyPacketProbability: 10,
 		},
@@ -850,8 +885,14 @@ func validateAnalysisConfig(config *AnalysisConfig) error {
 		return err
 	}
 
-	if len(config.Hosts) == 0 {
-		return fmt.Errorf("Analysis模块至少需要配置一个主机地址")
+	switch config.Transport {
+	case AnalysisTransportTCPClient:
+		if len(config.Hosts) == 0 {
+			return fmt.Errorf("Analysis模块至少需要配置一个主机地址")
+		}
+	case AnalysisTransportUDPServer:
+	default:
+		return fmt.Errorf("Analysis模块传输方式无效: %s", config.Transport)
 	}
 
 	if config.Port <= 0 || config.Port > 65535 {

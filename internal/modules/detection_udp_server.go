@@ -55,7 +55,6 @@ type detectionUDPServer struct {
 	config *config.Config
 	mock   mocks.MockDataGenerator
 
-	conns                 []*net.UDPConn
 	clients               map[string]*clientSession // key: addr.String()
 	clientMu              sync.RWMutex
 	fingerprintMu         sync.RWMutex
@@ -125,13 +124,14 @@ func (f *detectionUDPServer) touchSession(session *clientSession) {
 
 func (f *detectionUDPServer) Stop() {
 	f.cancel()
+	f.clearSessions()
+	log.Printf("设备ID=%d [%s] 模块已停止", f.deviceId, f.title)
+}
 
-	sessions := make([]*clientSession, 0)
+func (f *detectionUDPServer) clearSessions() {
 	f.clientMu.Lock()
-	for _, session := range f.clients {
-		session.isActive = false
-		sessions = append(sessions, session)
-	}
+	sessions := f.clients
+	f.clients = make(map[string]*clientSession)
 	f.clientMu.Unlock()
 
 	for _, session := range sessions {
@@ -147,18 +147,9 @@ func (f *detectionUDPServer) Stop() {
 		session.trainingFrequency = 0
 		session.mu.Unlock()
 	}
-
-	for _, conn := range f.conns {
-		conn.Close()
-	}
-	f.conns = nil
-	log.Printf("设备ID=%d [%s] 模块已停止", f.deviceId, f.title)
 }
 
 func (f *detectionUDPServer) Start() error {
-	var wg conc.WaitGroup
-	defer wg.Wait()
-
 	// 只监听一个IP地址
 	resolvedAddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(f.detectionCfg.Host, strconv.Itoa(f.detectionCfg.Port)))
 	if err != nil {
@@ -172,26 +163,33 @@ func (f *detectionUDPServer) Start() error {
 		return fmt.Errorf("启动UDP监听失败: %v", err)
 	}
 
-	f.conns = append(f.conns, conn)
 	log.Printf("设备ID=%d\thost=%s\tport=%d [%s] 服务启动成功", f.deviceId, f.detectionCfg.Host, f.detectionCfg.Port, f.title)
-
-	// 启动接收协程
-	wg.Go(func() {
-		f.handleUDPConnection(conn, f.detectionCfg.Host)
-	})
-
-	// 启动客户端清理协程
-	wg.Go(func() {
-		f.cleanupInactiveClients()
-	})
-
+	f.serveUDP(conn)
 	return nil
+}
+
+func (f *detectionUDPServer) serveUDP(conn *net.UDPConn) {
+	defer conn.Close()
+	stopClosing := context.AfterFunc(f.ctx, func() { conn.Close() })
+	defer stopClosing()
+
+	var wg conc.WaitGroup
+	wg.Go(f.cleanupInactiveClients)
+	defer func() {
+		f.cancel()
+		wg.Wait()
+	}()
+
+	f.handleUDPConnection(conn, f.detectionCfg.Host)
 }
 
 // handleUDPConnection 处理特定 UDP 连接的数据接收
 func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn, host string) {
 	var wg conc.WaitGroup
-	defer wg.Wait()
+	defer func() {
+		f.clearSessions()
+		wg.Wait()
+	}()
 
 	buf := make([]byte, 1024)
 	for {
@@ -207,17 +205,34 @@ func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn, host string)
 				log.Printf("[%s-%d] 从 %s 接收数据失败: %v", f.title, f.deviceId, host, err)
 				continue
 			}
+			if f.ctx.Err() != nil {
+				return
+			}
 
 			addrStr := addr.String()
+			dataStr := utils.DetectionCommandString(buf[:n])
+			if strings.TrimSpace(string(dataStr)) == "reboot" {
+				delay := rebootOfflineDuration(f.detectionCfg.RebootOfflineSeconds)
+				log.Printf("[%s-%d] 收到来自 %s 的重启命令，暂停上报 %s", f.title, f.deviceId, addrStr, delay)
+				f.clearSessions()
+				wg.Wait()
+				if !waitForReboot(f.ctx, delay) {
+					return
+				}
+				log.Printf("[%s-%d] 重启完成，等待启动命令", f.title, f.deviceId)
+				continue
+			}
 			log.Printf("[%s-%d] 从 %s 接收到来自 %s 的数据: %s", f.title, f.deviceId, host, addrStr, redactDetectionCommandForLog(buf[:n]))
 
 			// 收到任意数据包都视为客户端活跃，避免首包解析失败时连接数一直为 0。
 			session := f.getOrCreateSession(addr)
+			if session == nil {
+				return
+			}
 			f.touchSession(session)
 
 			// 解析命令
-			dataStr := utils.DetectionCommandString(buf[:n])
-			if f.handleFingerprintCommand(conn, addr, session, string(dataStr)) {
+			if f.handleFingerprintCommand(conn, addr, session, string(dataStr), &wg) {
 				continue
 			}
 			command, err := dataStr.ParseCommand()
@@ -317,6 +332,9 @@ func (f *detectionUDPServer) getOrCreateSession(addr *net.UDPAddr) *clientSessio
 	f.clientMu.Lock()
 	defer f.clientMu.Unlock()
 
+	if f.ctx.Err() != nil {
+		return nil
+	}
 	session, exists := f.clients[addrStr]
 	if !exists {
 		session = &clientSession{

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sourcegraph/conc"
 )
 
 type fingerprintCommandKind uint8
@@ -100,6 +102,7 @@ func (f *detectionUDPServer) handleFingerprintCommand(
 	addr *net.UDPAddr,
 	session *clientSession,
 	commandText string,
+	wg *conc.WaitGroup,
 ) bool {
 	command, ok := parseFingerprintCommand(commandText)
 	if !ok {
@@ -143,7 +146,7 @@ func (f *detectionUDPServer) handleFingerprintCommand(
 		session.fingerprintTraining = true
 		session.trainingFrequency = command.frequency
 		session.mu.Unlock()
-		go f.streamFingerprintTraining(trainingCtx, conn, addr, session, command.frequency)
+		wg.Go(func() { f.streamFingerprintTraining(trainingCtx, conn, addr, session, command.frequency) })
 	case fingerprintCommandSave:
 		session.mu.Lock()
 		if !session.fingerprintTraining {

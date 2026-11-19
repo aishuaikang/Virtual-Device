@@ -4,8 +4,11 @@ export namespace config {
 	    enabled: boolean;
 	    deviceID: string;
 	    drone_count: number;
+	    transport: string;
 	    hosts: string[];
+	    listen_host: string;
 	    port: number;
+	    reboot_offline_seconds: number;
 	    empty_packet_probability: number;
 	    o3_plus_o4_data_file?: string;
 	
@@ -18,8 +21,11 @@ export namespace config {
 	        this.enabled = source["enabled"];
 	        this.deviceID = source["deviceID"];
 	        this.drone_count = source["drone_count"];
+	        this.transport = source["transport"];
 	        this.hosts = source["hosts"];
+	        this.listen_host = source["listen_host"];
 	        this.port = source["port"];
+	        this.reboot_offline_seconds = source["reboot_offline_seconds"];
 	        this.empty_packet_probability = source["empty_packet_probability"];
 	        this.o3_plus_o4_data_file = source["o3_plus_o4_data_file"];
 	    }
@@ -219,6 +225,7 @@ export namespace config {
 	    host: string;
 	    port: number;
 	    heartbeat_interval: number;
+	    reboot_offline_seconds: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new DetectionConfig(source);
@@ -232,6 +239,7 @@ export namespace config {
 	        this.host = source["host"];
 	        this.port = source["port"];
 	        this.heartbeat_interval = source["heartbeat_interval"];
+	        this.reboot_offline_seconds = source["reboot_offline_seconds"];
 	    }
 	}
 	export class GPS {

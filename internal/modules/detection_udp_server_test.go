@@ -108,30 +108,10 @@ func TestDetectionUDPServerReturnsAckForCommands(t *testing.T) {
 		DeviceID:          2000,
 		DroneCount:        0,
 		Host:              "127.0.0.1",
-		Port:              reserveDetectionUDPPort(t),
 		HeartbeatInterval: 1,
 	}
-	module := NewDetectionUDPModule(detectionCfg, mocks.NewMockDataGenerator(0))
-
-	done := make(chan struct{})
-	go func() {
-		_ = module.Start()
-		close(done)
-	}()
-	defer func() {
-		module.Stop()
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			t.Fatal("detection module did not stop in time")
-		}
-	}()
-
-	conn, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: detectionCfg.Port})
-	if err != nil {
-		t.Fatalf("dial udp server: %v", err)
-	}
-	defer conn.Close()
+	module := NewDetectionUDPModule(detectionCfg, mocks.NewMockDataGenerator(0)).(*detectionUDPServer)
+	conn := startUDPTestServer(t, module.serveUDP, module.Stop)
 
 	cases := []string{
 		"hello\n",
@@ -216,6 +196,43 @@ func TestDetectionUDPServerRestartsSpectrumAfterStop(t *testing.T) {
 	if secondFreq == 0 {
 		t.Fatal("expected spectrum frame after restart")
 	}
+}
+
+func TestDetectionUDPServerRebootsSilently(t *testing.T) {
+	module := NewDetectionUDPModule(config.DetectionConfig{
+		DeviceID:             2000,
+		Host:                 "127.0.0.1",
+		HeartbeatInterval:    10,
+		RebootOfflineSeconds: testUDPRebootOfflineSeconds,
+	}, mocks.NewMockDataGenerator(0)).(*detectionUDPServer)
+	client := startUDPTestServer(t, module.serveUDP, module.Stop)
+	const start = "start -fft 64 -band 3600,5800, \n"
+	if frame := waitForSpectrumFrame(t, client, []byte(start), time.Second); frame == 0 {
+		t.Fatal("expected spectrum frames before reboot")
+	}
+
+	rebootStarted := time.Now()
+	writeRebootProbe(t, client, "reboot\n")
+	waitForRebootProbeConnections(t, module.ClientCount, 0)
+	newClient := dialUDPTestClient(t, client.RemoteAddr().(*net.UDPAddr))
+	writeRebootProbe(t, newClient, start)
+	ack := buildDetectorCommandAck(module.deviceId, strings.TrimSpace(start))
+	assertRebootUDPSilence(t, client, func(data []byte) bool {
+		return len(data) == 4+64*2 || string(data) == ack
+	})
+	assertRebootUDPSilence(t, newClient, func([]byte) bool { return false })
+	if packet := waitForUDPText(t, newClient, 2*time.Second, func(data string) bool { return len(data) == 4+64*2 }); packet == "" {
+		t.Fatal("expected spectrum frames after the edge client sent a new start command")
+	}
+	if elapsed := time.Since(rebootStarted); elapsed < testUDPRebootOfflineSeconds*time.Second {
+		t.Fatalf("detector reported too soon after reboot: %v", elapsed)
+	}
+	if count := module.ClientCount(); count != 1 {
+		t.Fatalf("client count after reboot = %d, want 1", count)
+	}
+
+	writeRebootProbe(t, newClient, "reboot\n")
+	waitForRebootProbeConnections(t, module.ClientCount, 0)
 }
 
 func waitForSpectrumFrame(t *testing.T, conn *net.UDPConn, command []byte, timeout time.Duration) uint32 {

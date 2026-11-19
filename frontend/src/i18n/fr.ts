@@ -39,9 +39,10 @@ const fr: Messages = {
   },
   config: {
     deviceConfig: "Configuration de l’appareil", readOnly: "Lecture seule pendant l’exécution", advanced: "Autres paramètres",
-    servers: "Adresses des serveurs", listenHost: "Adresse d’écoute", port: "Port", commandPort: "Port de commande",
+    servers: "Adresses des serveurs", listenHost: "Adresse d’écoute", transport: "Transport", port: "Port", commandPort: "Port de commande",
     dataPort: "Port de données", deviceID: "Identifiant de l’appareil", analysisDeviceIDs: "Identifiants (séparés par des virgules)",
     droneCount: "Nombre de cibles", heartbeatInterval: "Intervalle des signaux de vie (s)", emptyPacketProb: "Paquets vides (%)",
+    rebootOfflineSeconds: "Durée hors ligne au redémarrage (s)",
     o3DataFile: "Fichier de données O3 / O4", randomData: "Données générées", choose: "Choisir",
     bearing: "Relèvement (°, -1 invalide)", intervalMS: "Intervalle des données (ms)", level: "Niveau de crête (dBμV)",
     quality: "Qualité de radiogoniométrie (0–100)", responseDelay: "Délai de réponse (ms)",

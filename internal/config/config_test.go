@@ -28,6 +28,9 @@ func TestAnalysisDeviceIDsConfigRoundTrip(t *testing.T) {
 			if err := ValidateConfig(cfg); err != nil {
 				t.Fatalf("validate analysis config: %v", err)
 			}
+			if cfg.Analysis.Transport != AnalysisTransportTCPClient {
+				t.Fatalf("legacy transport = %q, want TCP client", cfg.Analysis.Transport)
+			}
 			if got, err := cfg.Analysis.DeviceIDs(); err != nil || !reflect.DeepEqual(got, tc.wantIDs) {
 				t.Fatalf("device IDs = %v, %v; want %v", got, err, tc.wantIDs)
 			}
@@ -43,6 +46,62 @@ func TestAnalysisDeviceIDsConfigRoundTrip(t *testing.T) {
 				t.Fatalf("analysis config changed after round trip: %+v, want %+v", restored.Analysis, cfg.Analysis)
 			}
 		})
+	}
+}
+
+func TestAnalysisUDPConfigRoundTripWithoutTCPHosts(t *testing.T) {
+	cfg := DefaultConfig()
+	const raw = `{"deviceID":"2222","transport":"udp_server","listen_host":" 127.0.0.1 ","port":10002}`
+	if err := json.Unmarshal([]byte(raw), &cfg.Analysis); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Analysis.ListenHost != "127.0.0.1" {
+		t.Fatalf("UDP listen host = %q, want 127.0.0.1", cfg.Analysis.ListenHost)
+	}
+	saved, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored Config
+	if err := json.Unmarshal(saved, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(restored.Analysis, cfg.Analysis) {
+		t.Fatalf("analysis config changed after round trip: %+v, want %+v", restored.Analysis, cfg.Analysis)
+	}
+}
+
+func TestRebootOfflineSecondsRoundTrip(t *testing.T) {
+	const legacy = `{"analysis":{"deviceID":"3000"},"detections":[{"deviceID":2000},{"deviceID":2001}]}`
+	var cfg Config
+	if err := json.Unmarshal([]byte(legacy), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	NormalizeConfig(&cfg)
+	if cfg.Analysis.RebootOfflineSeconds != 45 || cfg.Detections[0].RebootOfflineSeconds != 45 || cfg.Detections[1].RebootOfflineSeconds != 45 {
+		t.Fatal("expected a 45-second reboot for legacy analysis and detection settings")
+	}
+
+	cfg.Analysis.RebootOfflineSeconds = 60
+	cfg.Detections[1].RebootOfflineSeconds = 75
+	saved, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored Config
+	if err := json.Unmarshal(saved, &restored); err != nil {
+		t.Fatal(err)
+	}
+	got := [3]uint32{
+		restored.Analysis.RebootOfflineSeconds,
+		restored.Detections[0].RebootOfflineSeconds,
+		restored.Detections[1].RebootOfflineSeconds,
+	}
+	if want := [3]uint32{60, 45, 75}; got != want {
+		t.Fatalf("restored reboot times = %v, want %v", got, want)
 	}
 }
 

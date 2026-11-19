@@ -2,6 +2,7 @@ package modules
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -112,6 +113,84 @@ func TestAnalysisSendsPeriodicHeartbeatsOnExistingConnection(t *testing.T) {
 	}
 }
 
+func TestAnalysisTCPRebootsSilentlyAndReconnects(t *testing.T) {
+	const rebootOfflineSeconds = 6
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	const report = "num=1, device=2222, serial=drone-1, freq=2437.0, rssi=-65,\r\n"
+	generator := &analysisReportGenerator{report: func(_, _ int) string { return report }}
+	module := NewAnalysisModule([]int{2222}, generator).(*analysis)
+	module.config = &config.Config{
+		MinPushSpeed: 20,
+		MaxPushSpeed: 20,
+		Analysis: config.AnalysisConfig{
+			Hosts:                []string{"127.0.0.1"},
+			Port:                 listener.Addr().(*net.TCPAddr).Port,
+			RebootOfflineSeconds: rebootOfflineSeconds,
+		},
+	}
+	module.heartbeatInterval = time.Hour
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		module.Start()
+	}()
+	t.Cleanup(func() {
+		module.Stop()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Error("TCP simulator did not stop")
+		}
+	})
+
+	accept := func(timeout time.Duration) *net.TCPConn {
+		t.Helper()
+		if err := listener.SetDeadline(time.Now().Add(timeout)); err != nil {
+			t.Fatal(err)
+		}
+		conn, err := listener.AcceptTCP()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	first := accept(time.Second)
+	reader := bufio.NewReader(first)
+	writeRebootProbe(t, first, "rebo")
+	if data, err := reader.ReadString('\n'); err != nil || data != report {
+		t.Fatalf("expected report while a partial command was buffered, got %q, %v", data, err)
+	}
+	rebootStarted := time.Now()
+	writeRebootProbe(t, first, "ot\n")
+	for {
+		data, err := reader.ReadString('\n')
+		if data == "" && errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil || data != report {
+			t.Fatalf("expected TCP close without a reboot response, got %q, %v", data, err)
+		}
+	}
+	waitForRebootProbeConnections(t, module.ConnectedCount, 0)
+	second := accept(rebootOfflineSeconds*time.Second + analysisReconnectInterval)
+	if elapsed := time.Since(rebootStarted); elapsed < rebootOfflineSeconds*time.Second {
+		t.Fatalf("parser reconnected too soon after reboot: %v", elapsed)
+	}
+	if data, err := bufio.NewReader(second).ReadString('\n'); err != nil || data != report {
+		t.Fatalf("report after reconnect = %q, %v", data, err)
+	}
+	writeRebootProbe(t, second, "reboot\n")
+	waitForRebootProbeConnections(t, module.ConnectedCount, 0)
+}
+
 func startAnalysisSender(t *testing.T, deviceIDs []int, mock mocks.MockDataGenerator, reportIntervalMS int, heartbeatInterval time.Duration) net.Conn {
 	t.Helper()
 	moduleConn, serverConn := net.Pipe()
@@ -123,8 +202,8 @@ func startAnalysisSender(t *testing.T, deviceIDs []int, mock mocks.MockDataGener
 	module.heartbeatInterval = heartbeatInterval
 
 	const clientAddr = "127.0.0.1:10002"
-	session, _ := module.getOrCreateSession(clientAddr)
-	if !module.attachSessionConn(clientAddr, session, moduleConn) {
+	session := module.addSession(clientAddr, moduleConn)
+	if session == nil {
 		t.Fatal("attach analysis connection")
 	}
 	done := make(chan struct{})

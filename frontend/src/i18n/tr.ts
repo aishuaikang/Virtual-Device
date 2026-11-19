@@ -39,9 +39,10 @@ const tr: Messages = {
   },
   config: {
     deviceConfig: "Cihaz ayarları", readOnly: "Çalışırken salt okunur", advanced: "Diğer ayarlar",
-    servers: "Sunucu adresleri", listenHost: "Dinleme adresi", port: "Port", commandPort: "Komut portu",
+    servers: "Sunucu adresleri", listenHost: "Dinleme adresi", transport: "İletim türü", port: "Port", commandPort: "Komut portu",
     dataPort: "Veri portu", deviceID: "Cihaz kimliği", analysisDeviceIDs: "Cihaz kimlikleri (virgülle ayrılmış)",
     droneCount: "Hedef sayısı", heartbeatInterval: "Kalp atışı aralığı (s)", emptyPacketProb: "Boş paketler (%)",
+    rebootOfflineSeconds: "Yeniden başlatmada çevrimdışı kalma süresi (sn)",
     o3DataFile: "O3 / O4 veri dosyası", randomData: "Üretilen veriler", choose: "Seç",
     bearing: "Yön (°, -1 geçersiz)", intervalMS: "Veri aralığı (ms)", level: "Tepe seviyesi (dBμV)",
     quality: "Yön bulma kalitesi (0–100)", responseDelay: "Yanıt gecikmesi (ms)",

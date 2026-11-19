@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"log"
@@ -15,7 +16,10 @@ import (
 	"github.com/sourcegraph/conc"
 )
 
-const analysisHeartbeatInterval = 10 * time.Second
+const (
+	analysisHeartbeatInterval = 10 * time.Second
+	analysisReconnectInterval = 5 * time.Second
+)
 
 type AnalysisModule interface {
 	Start()
@@ -28,7 +32,6 @@ type analysisClientSession struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	lastSeen time.Time
-	isActive bool
 }
 
 type analysis struct {
@@ -36,12 +39,14 @@ type analysis struct {
 	title             string
 	heartbeatInterval time.Duration
 
-	config  *config.Config
-	mock    mocks.MockDataGenerator
-	ctx     context.Context
-	cancel  context.CancelFunc
-	clients map[string]*analysisClientSession
-	mu      sync.RWMutex
+	config       *config.Config
+	mock         mocks.MockDataGenerator
+	ctx          context.Context
+	cancel       context.CancelFunc
+	clients      map[string]*analysisClientSession
+	rebootUntil  time.Time
+	udpConnected bool
+	mu           sync.RWMutex
 }
 
 func NewAnalysisModule(deviceIDs []int, mock mocks.MockDataGenerator) AnalysisModule {
@@ -62,26 +67,20 @@ func NewAnalysisModule(deviceIDs []int, mock mocks.MockDataGenerator) AnalysisMo
 func (a *analysis) ConnectedCount() int {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	count := 0
-	for _, s := range a.clients {
-		if s.isActive && s.conn != nil {
-			count++
-		}
+	if a.ctx.Err() != nil {
+		return 0
 	}
-	return count
+	if a.udpConnected {
+		return 1
+	}
+	return len(a.clients)
 }
 
 func (a *analysis) Stop() {
 	a.cancel()
 	a.mu.Lock()
 	for addr, session := range a.clients {
-		session.isActive = false
-		session.cancel()
-		if session.conn != nil {
-			session.conn.Close()
-			session.conn = nil
-		}
-		delete(a.clients, addr)
+		a.closeSessionLocked(addr, session)
 	}
 	a.mu.Unlock()
 	log.Printf("设备ID=%v [%s] 模块已停止", a.deviceIDs, a.title)
@@ -89,99 +88,97 @@ func (a *analysis) Stop() {
 
 func (a *analysis) Start() {
 	log.Printf("设备ID=%v [%s] 模块启动", a.deviceIDs, a.title)
-	// 立即尝试连接一次（在启动goroutine之前）
-	a.tryConnect()
+	if a.config.Analysis.Transport == config.AnalysisTransportUDPServer {
+		a.startUDP()
+		return
+	}
 
 	var wg conc.WaitGroup
 	defer wg.Wait()
-
-	// 启动连接到多个客户端
-	wg.Go(a.connectToClients)
-
-	// 清理不活跃的客户端
 	wg.Go(a.cleanupInactiveClients)
+	a.connectToClients(&wg)
 }
 
-// getOrCreateSession 获取或创建客户端会话
-func (a *analysis) getOrCreateSession(clientAddr string) (*analysisClientSession, bool) {
+func (a *analysis) addSession(clientAddr string, conn net.Conn) *analysisClientSession {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	session, exists := a.clients[clientAddr]
-	if exists && session.isActive {
-		session.lastSeen = time.Now()
-		return session, false
+	now := time.Now()
+	if a.ctx.Err() != nil || now.Before(a.rebootUntil) || a.clients[clientAddr] != nil {
+		return nil
 	}
 
-	// 创建新会话
 	ctx, cancel := context.WithCancel(a.ctx)
-	session = &analysisClientSession{
+	session := &analysisClientSession{
+		conn:     conn,
 		ctx:      ctx,
 		cancel:   cancel,
-		lastSeen: time.Now(),
-		isActive: true,
+		lastSeen: now,
 	}
 	a.clients[clientAddr] = session
-
-	return session, true
+	return session
 }
 
-func (a *analysis) hasActiveSession(clientAddr string) bool {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-
-	session, exists := a.clients[clientAddr]
-	return exists && session != nil && session.isActive && session.conn != nil
-}
-
-func (a *analysis) attachSessionConn(clientAddr string, session *analysisClientSession, conn net.Conn) bool {
+func (a *analysis) canConnect(clientAddr string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	current, exists := a.clients[clientAddr]
-	if !exists || current != session {
+	if a.ctx.Err() != nil || time.Now().Before(a.rebootUntil) || a.clients[clientAddr] != nil {
 		return false
 	}
-
-	session.conn = conn
-	session.isActive = true
-	session.lastSeen = time.Now()
+	if !a.rebootUntil.IsZero() {
+		a.rebootUntil = time.Time{}
+		log.Printf("设备ID=%v [%s] 重启完成，开始重连", a.deviceIDs, a.title)
+	}
 	return true
 }
 
-func (a *analysis) snapshotSession(clientAddr string, session *analysisClientSession) (net.Conn, bool) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-
-	current, exists := a.clients[clientAddr]
-	if !exists || current != session {
-		return nil, false
-	}
-
-	return session.conn, session.isActive && session.conn != nil
+func (a *analysis) closeSessionLocked(clientAddr string, session *analysisClientSession) {
+	session.cancel()
+	session.conn.Close()
+	delete(a.clients, clientAddr)
 }
 
 func (a *analysis) markSessionDisconnected(clientAddr string, session *analysisClientSession) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	current, exists := a.clients[clientAddr]
-	if !exists || current != session {
+	if a.clients[clientAddr] == session {
+		a.closeSessionLocked(clientAddr, session)
+	}
+}
+
+func (a *analysis) handleTCPCommands(clientAddr string, session *analysisClientSession) {
+	defer a.markSessionDisconnected(clientAddr, session)
+
+	scanner := bufio.NewScanner(session.conn)
+	for scanner.Scan() {
+		if strings.TrimSpace(scanner.Text()) == "reboot" {
+			a.rebootTCP(clientAddr, session)
+			return
+		}
+	}
+}
+
+func (a *analysis) rebootTCP(clientAddr string, source *analysisClientSession) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ctx.Err() != nil || a.clients[clientAddr] != source {
 		return
 	}
 
-	session.isActive = false
-	session.cancel()
-	if session.conn != nil {
-		session.conn.Close()
-		session.conn = nil
+	delay := rebootOfflineDuration(a.config.Analysis.RebootOfflineSeconds)
+	a.rebootUntil = time.Now().Add(delay)
+	for addr, session := range a.clients {
+		a.closeSessionLocked(addr, session)
 	}
-	delete(a.clients, clientAddr)
+	log.Printf("设备ID=%v [%s] 收到来自 %s 的重启命令，断开连接 %s", a.deviceIDs, a.title, clientAddr, delay)
 }
 
 // connectToClients 连接到配置的服务器
-func (a *analysis) connectToClients() {
-	ticker := time.NewTicker(5 * time.Second)
+func (a *analysis) connectToClients(wg *conc.WaitGroup) {
+	a.tryConnect(wg)
+	ticker := time.NewTicker(analysisReconnectInterval)
 	defer ticker.Stop()
 
 	for {
@@ -189,56 +186,35 @@ func (a *analysis) connectToClients() {
 		case <-a.ctx.Done():
 			return
 		case <-ticker.C:
-			a.tryConnect()
+			a.tryConnect(wg)
 		}
 	}
 }
 
 // tryConnect 尝试连接到所有配置的服务器
-func (a *analysis) tryConnect() {
-	// 遍历所有配置的主机
+func (a *analysis) tryConnect(wg *conc.WaitGroup) {
+	dialer := net.Dialer{Timeout: time.Second}
 	for _, host := range a.config.Analysis.Hosts {
 		serverAddr := net.JoinHostPort(host, fmt.Sprintf("%d", a.config.Analysis.Port))
-
-		// 检查是否已经有活跃连接
-		if a.hasActiveSession(serverAddr) {
+		if !a.canConnect(serverAddr) {
 			continue
 		}
 
-		// 需要建立连接，使用写锁防止并发
-		a.mu.Lock()
-		// 再次检查，防止竞态
-		session, exists := a.clients[serverAddr]
-		if exists && session != nil && session.isActive && session.conn != nil {
-			a.mu.Unlock()
-			continue
-		}
-		a.mu.Unlock()
-
-		conn, err := net.DialTimeout("tcp", serverAddr, 1*time.Second)
+		conn, err := dialer.DialContext(a.ctx, "tcp", serverAddr)
 		if err != nil {
 			log.Printf("设备ID=%v\thost=%s\tport=%d [%s] 连接失败: %v", a.deviceIDs, host, a.config.Analysis.Port, a.title, err)
 			continue
 		}
 
+		session := a.addSession(serverAddr, conn)
+		if session == nil {
+			conn.Close()
+			continue
+		}
+
 		log.Printf("设备ID=%v\thost=%s\tport=%d [%s] 连接成功", a.deviceIDs, host, a.config.Analysis.Port, a.title)
-
-		session, isNew := a.getOrCreateSession(serverAddr)
-		log.Printf("设备ID=%v [%s] getOrCreateSession返回: isNew=%v, serverAddr=%s", a.deviceIDs, a.title, isNew, serverAddr)
-		if !isNew {
-			log.Printf("设备ID=%v [%s] 会话已存在，关闭新连接: %s", a.deviceIDs, a.title, serverAddr)
-			conn.Close()
-			continue
-		}
-
-		if !a.attachSessionConn(serverAddr, session, conn) {
-			conn.Close()
-			continue
-		}
-
-		log.Printf("设备ID=%v [%s] 启动数据发送协程到 %s", a.deviceIDs, a.title, serverAddr)
-		// 为每个客户端启动数据发送协程
-		go a.handleReportData(serverAddr, session)
+		wg.Go(func() { a.handleReportData(serverAddr, session) })
+		wg.Go(func() { a.handleTCPCommands(serverAddr, session) })
 	}
 }
 
@@ -256,13 +232,7 @@ func (a *analysis) cleanupInactiveClients() {
 			now := time.Now()
 			for addr, session := range a.clients {
 				if now.Sub(session.lastSeen) > 60*time.Second {
-					session.isActive = false
-					session.cancel()
-					if session.conn != nil {
-						session.conn.Close()
-						session.conn = nil
-					}
-					delete(a.clients, addr)
+					a.closeSessionLocked(addr, session)
 					log.Printf("设备ID=%v [%s] 清理不活跃客户端: %s", a.deviceIDs, a.title, addr)
 				}
 			}
@@ -273,6 +243,12 @@ func (a *analysis) cleanupInactiveClients() {
 
 // handleReportData 处理上报解析数据
 func (a *analysis) handleReportData(clientAddr string, session *analysisClientSession) {
+	a.reportData(session.ctx, clientAddr, func(dataType, payload string) bool {
+		return a.sendSessionData(clientAddr, session, dataType, payload)
+	})
+}
+
+func (a *analysis) reportData(ctx context.Context, clientAddr string, send func(dataType, payload string) bool) {
 	minSpeed := a.config.MinPushSpeed
 	maxSpeed := a.config.MaxPushSpeed
 	heartbeatInterval := a.heartbeatInterval
@@ -291,11 +267,8 @@ func (a *analysis) handleReportData(clientAddr string, session *analysisClientSe
 
 	for {
 		select {
-		case <-session.ctx.Done():
+		case <-ctx.Done():
 			log.Printf("设备ID=%v [%s] 数据发送协程退出（session取消），目标: %s, 已发送: %d条", a.deviceIDs, a.title, clientAddr, sendCount)
-			return
-		case <-a.ctx.Done():
-			log.Printf("设备ID=%v [%s] 数据发送协程退出（模块停止），目标: %s, 已发送: %d条", a.deviceIDs, a.title, clientAddr, sendCount)
 			return
 		case <-reportTimer.C:
 			// 每轮只生成一次，逐设备复制报文，保持无人机数据与加密内容一致。
@@ -303,7 +276,7 @@ func (a *analysis) handleReportData(clientAddr string, session *analysisClientSe
 			deviceField := fmt.Sprintf("device=%d,", a.deviceIDs[0])
 			for _, deviceID := range a.deviceIDs {
 				payload := strings.ReplaceAll(data, deviceField, fmt.Sprintf("device=%d,", deviceID))
-				if !a.sendSessionData(clientAddr, session, "业务数据", payload) {
+				if !send("业务数据", payload) {
 					return
 				}
 
@@ -320,7 +293,7 @@ func (a *analysis) handleReportData(clientAddr string, session *analysisClientSe
 			temperature := 18 + rand.Intn(38)
 			for _, deviceID := range a.deviceIDs {
 				heartbeat := formatAnalysisHeartbeat(deviceID, heartbeatSequence, frequencyMHz, temperature)
-				if !a.sendSessionData(clientAddr, session, "心跳", heartbeat) {
+				if !send("心跳", heartbeat) {
 					return
 				}
 			}
@@ -333,11 +306,10 @@ func (a *analysis) nextReportInterval(minSpeed, maxSpeed int) time.Duration {
 }
 
 func (a *analysis) sendSessionData(clientAddr string, session *analysisClientSession, dataType, payload string) bool {
-	conn, active := a.snapshotSession(clientAddr, session)
-	if !active || conn == nil {
-		log.Printf("设备ID=%v [%s] 数据发送协程退出（连接无效），目标: %s", a.deviceIDs, a.title, clientAddr)
+	if session.ctx.Err() != nil {
 		return false
 	}
+	conn := session.conn
 
 	if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		log.Printf("设备ID=%v [%s] 设置%s写入超时失败，目标: %s, 错误: %v", a.deviceIDs, a.title, dataType, clientAddr, err)
