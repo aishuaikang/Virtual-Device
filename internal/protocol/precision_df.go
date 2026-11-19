@@ -65,6 +65,7 @@ type PrecisionDFFrame struct {
 	BandwidthHz                                                        uint32
 	Total, Index                                                       uint64
 	StartHz, EndHz                                                     float64
+	CompassDeg                                                         float32
 	Payload                                                            []byte
 	Timestamp                                                          time.Time
 }
@@ -103,6 +104,7 @@ func EncodePrecisionDFFrame(f PrecisionDFFrame) []byte {
 	u(frame[140:144], f.FFTSize)
 	binary.LittleEndian.PutUint64(frame[184:192], math.Float64bits(f.StartHz))
 	binary.LittleEndian.PutUint64(frame[192:200], math.Float64bits(f.EndHz))
+	u(frame[200:204], math.Float32bits(f.CompassDeg))
 	flags := uint32(0)
 	if f.Index == 0 {
 		flags = 1

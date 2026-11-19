@@ -55,6 +55,7 @@ export namespace config {
 	    data_port: number;
 	    interval_ms: number;
 	    bearing_deg: number;
+	    compass_deg: number;
 	    level_dbuv: number;
 	    quality: number;
 	
@@ -70,6 +71,7 @@ export namespace config {
 	        this.data_port = source["data_port"];
 	        this.interval_ms = source["interval_ms"];
 	        this.bearing_deg = source["bearing_deg"];
+	        this.compass_deg = source["compass_deg"];
 	        this.level_dbuv = source["level_dbuv"];
 	        this.quality = source["quality"];
 	    }
@@ -600,6 +602,7 @@ export namespace modules {
 	    running: boolean;
 	    mode: string;
 	    taskID: number;
+	    frequencyHz: number;
 	    receivedCommands: number;
 	    sentFrames: number;
 	    iqBytes: number;
@@ -622,6 +625,7 @@ export namespace modules {
 	        this.running = source["running"];
 	        this.mode = source["mode"];
 	        this.taskID = source["taskID"];
+	        this.frequencyHz = source["frequencyHz"];
 	        this.receivedCommands = source["receivedCommands"];
 	        this.sentFrames = source["sentFrames"];
 	        this.iqBytes = source["iqBytes"];

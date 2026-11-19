@@ -94,6 +94,7 @@ type PrecisionDFConfig struct {
 	DataPort    int     `json:"data_port"`
 	IntervalMS  int     `json:"interval_ms"`
 	BearingDeg  float64 `json:"bearing_deg"`
+	CompassDeg  float64 `json:"compass_deg"`
 	LevelDBUV   float64 `json:"level_dbuv"`
 	Quality     int     `json:"quality"`
 }
@@ -802,6 +803,9 @@ func validatePrecisionDFConfig(c *PrecisionDFConfig) error {
 	}
 	if math.IsNaN(c.BearingDeg) || math.IsInf(c.BearingDeg, 0) || (c.BearingDeg != -1 && (c.BearingDeg < 0 || c.BearingDeg >= 360)) {
 		return fmt.Errorf("模拟方位必须为-1（无效角）或0到360度之间")
+	}
+	if math.IsNaN(c.CompassDeg) || math.IsInf(c.CompassDeg, 0) || c.CompassDeg < 0 || c.CompassDeg >= 360 {
+		return fmt.Errorf("罗盘航向必须在0到360度之间")
 	}
 	if math.IsNaN(c.LevelDBUV) || math.IsInf(c.LevelDBUV, 0) || c.LevelDBUV < -100 || c.LevelDBUV > 200 {
 		return fmt.Errorf("模拟电平必须在-100到200 dBμV之间")

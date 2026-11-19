@@ -21,6 +21,7 @@ type precisionDFTask struct {
 	antennaMode                  string
 	antennas                     map[uint32]bool
 	rfMode                       string
+	agc                          bool
 	rfAttenuation, ifAttenuation uint32
 	trigger, gnss, rawGNSS       bool
 	triggerType                  string
@@ -69,6 +70,11 @@ func (p *precisionDFTask) configure(key, arg string) error {
 			return invalid
 		}
 		p.rfMode = arg
+	case "AGC":
+		if arg != "ON" && arg != "OFF" {
+			return invalid
+		}
+		p.agc = arg == "ON"
 	case "RFAT", "IFAT":
 		n, err := strconv.ParseUint(arg, 10, 32)
 		if err != nil || n > 30 {

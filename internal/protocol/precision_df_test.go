@@ -72,7 +72,8 @@ func TestPrecisionDFDataLayout(t *testing.T) {
 		Sequence: 9, Business: 0xd5, DataType: 104, TaskID: 123, Antenna: 2,
 		SampleRate: 102400000, FFTSize: 1024, BandwidthHz: 80000000,
 		FrequencyHz: 5800000000, Total: 257, Index: 256, StartHz: 5700000000, EndHz: 5900000000,
-		Timestamp: time.Unix(1700000000, 123456789), Payload: make([]byte, 12),
+		CompassDeg: 195.4,
+		Timestamp:  time.Unix(1700000000, 123456789), Payload: make([]byte, 12),
 	})
 	if len(f) != 332 || !bytes.Equal(f[:8], []byte{0, 128, 0, 128, 0, 128, 0, 128}) ||
 		!bytes.Equal(f[len(f)-8:], []byte{255, 127, 255, 127, 255, 127, 255, 127}) {
@@ -89,7 +90,7 @@ func TestPrecisionDFDataLayout(t *testing.T) {
 		{"bit depth", 40, 32}, {"sample rate", 68, 102400000}, {"resolution", 72, 100000},
 		{"seconds", 80, 1700000000}, {"nanoseconds", 84, 123456789},
 		{"final scan segment", 88, 4}, {"task", 108, 123}, {"antenna", 132, 2},
-		{"fft size", 140, 1024}, {"not first frame", 272, 0},
+		{"fft size", 140, 1024}, {"compass heading", 200, math.Float32bits(195.4)}, {"not first frame", 272, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := binary.LittleEndian.Uint32(f[tc.offset:]); got != tc.value {
