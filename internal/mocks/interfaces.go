@@ -3,6 +3,7 @@ package mocks
 import (
 	"fmt"
 	"strings"
+	"time"
 	"virtual-device-ui/internal/config"
 	"virtual-device-ui/internal/utils"
 
@@ -24,7 +25,14 @@ type DroneInfo struct {
 	DroneGPS       GPS     // 无人机坐标  （浮点）
 	PilotGPS       GPS     // 飞手坐标(浮点)
 
-	detectionGPS bool // 侦测报文是否携带 SN 和定位
+	detectionGPS  bool // 侦测报文是否携带 SN 和定位
+	runtimeID     string
+	manualHeading bool
+	manualSpeed   bool
+	lastMotionAt  time.Time
+	reportMode    string
+	reportHz      int
+	lastSample    droneSample
 
 	// 运动状态信息（用于保持运动连续性）
 	Direction float64 // 当前运动方向（角度，0-360度）
@@ -38,14 +46,17 @@ type DroneInfo struct {
 	InitialPilotGPS *GPS    // 飞手初始位置（用于限制移动范围）
 }
 
-func (d *DroneInfo) GenerateRandomDroneInfo(faker *gofakeit.Faker) *DroneInfo {
-	cfg := config.GetConfig()
+func (d *DroneInfo) advanceFlight(faker *gofakeit.Faker, cfg *config.Config, now time.Time, maxGap time.Duration) {
+	elapsed := now.Sub(d.lastMotionAt)
+	d.lastMotionAt = now
 
 	// 初始化运动状态（如果是第一次生成）
 	if d.LastGPS == nil {
 		d.LastGPS = &GPS{Lat: d.DroneGPS.Lat, Lng: d.DroneGPS.Lng}
-		d.Direction = faker.Float64Range(0, 360) // 随机初始方向
-		d.Speed = faker.Float64Range(2, 8)       // 初始速度 2-8 m/s
+		if !d.manualHeading {
+			d.Direction = faker.Float64Range(0, 360) // 随机初始方向
+		}
+		d.Speed = faker.Float64Range(2, 8) // 初始速度 2-8 m/s
 	}
 	// 初始化飞手运动状态
 	if d.LastPilotGPS == nil && (d.PilotGPS.Lat != 0 || d.PilotGPS.Lng != 0) {
@@ -55,30 +66,35 @@ func (d *DroneInfo) GenerateRandomDroneInfo(faker *gofakeit.Faker) *DroneInfo {
 		d.PilotSpeed = faker.Float64Range(0.3, 1.0) // 飞手移动很慢 0.3-1 m/s
 	}
 
-	// 计算时间间隔（假设每次调用间隔1秒）
-	timeInterval := 1.0 // 秒
+	// 首次上报从初始位置开始，长时间断流后从最后的位置继续。
+	if elapsed <= 0 || elapsed > maxGap {
+		return
+	}
+	timeInterval := elapsed.Seconds()
+	adjustment := min(timeInterval, 1.0)
 
 	// ========== 更新无人机位置 ==========
 	// 方向变化：允许小幅度转向，避免突然折返
-	maxDirectionChange := cfg.MaxDirectionChange // 最大转向角度30度
-	directionChange := faker.Float64Range(-maxDirectionChange, maxDirectionChange)
-	d.Direction += directionChange
+	if !d.manualHeading {
+		maxDirectionChange := cfg.MaxDirectionChange * adjustment
+		d.Direction += faker.Float64Range(-maxDirectionChange, maxDirectionChange)
+	}
 
 	// 保持方向在0-360度范围内
 	d.Direction = utils.NormalizeAngle(d.Direction)
 
-	// 速度变化：允许小幅度速度调整
-	speedChange := faker.Float64Range(-1, 1) // 速度变化范围 ±1 m/s
-	d.Speed += speedChange
-
-	// 限制速度范围在 1-10 m/s
-	d.Speed = utils.Clamp(d.Speed, 1, 10)
+	if !d.manualSpeed {
+		d.Speed = utils.Clamp(d.Speed+faker.Float64Range(-1, 1)*adjustment, 1, 10)
+	}
 
 	// 计算位移
 	distance := d.Speed * timeInterval
 
 	// 根据当前位置、距离和方向计算新位置
-	newLat, newLng := utils.CalculateDestination(d.DroneGPS.Lat, d.DroneGPS.Lng, distance, d.Direction)
+	newLat, newLng := d.DroneGPS.Lat, d.DroneGPS.Lng
+	if distance > 0 {
+		newLat, newLng = utils.CalculateDestination(newLat, newLng, distance, d.Direction)
+	}
 
 	// 检查是否需要调整方向以避免偏离中心点太远
 	centerPoint := cfg.CenterPoint
@@ -96,7 +112,7 @@ func (d *DroneInfo) GenerateRandomDroneInfo(faker *gofakeit.Faker) *DroneInfo {
 
 	distanceFromCenter := utils.CalculateDistance(newLat, newLng, targetCenter.Lat, targetCenter.Lng)
 
-	if distanceFromCenter > maxDistance {
+	if !d.manualHeading && distanceFromCenter > maxDistance {
 		// 计算返回中心点的方向
 		bearingToCenter := utils.CalculateBearing(newLat, newLng, targetCenter.Lat, targetCenter.Lng)
 		// 调整方向，使其偏向中心点
@@ -213,14 +229,16 @@ func (d *DroneInfo) GenerateRandomDroneInfo(faker *gofakeit.Faker) *DroneInfo {
 	}
 	d.DroneGPS = droneGPS
 	d.PilotGPS = pilotGPS
+}
 
+func (d *DroneInfo) sample(faker *gofakeit.Faker) *DroneInfo {
 	return &DroneInfo{
 		Serial:         d.Serial,
 		Model:          d.Model,
 		Freq:           faker.Float64Range(d.Freq-10.0, d.Freq+10.0),
 		RSSI:           faker.IntRange(d.RSSI-10, d.RSSI+10),
-		DroneGPS:       droneGPS,
-		PilotGPS:       pilotGPS,
+		DroneGPS:       d.DroneGPS,
+		PilotGPS:       d.PilotGPS,
 		Direction:      d.Direction,
 		Speed:          d.Speed,
 		LastGPS:        d.LastGPS,
@@ -364,8 +382,8 @@ type RID struct {
 	SSID string // 无人机wifi广播的ssid（长度为24，最大为100）
 	*DroneInfo
 	UAType    UATypeEnum
-	Speed     float64 // 垂直速度（浮点）
-	VSpeed    float64 // 水平速度（浮点）
+	Speed     float64 // 水平速度（米/秒）
+	VSpeed    float64 // 垂直速度（米/秒）
 	Direction int     // 方向（浮点）
 	AltitudeP float64 // 气压高度 （浮点）
 	AltitudeG float64 // 几何高度（浮点）

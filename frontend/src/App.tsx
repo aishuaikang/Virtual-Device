@@ -23,6 +23,7 @@ import ConfigEditor from "./components/ConfigEditor";
 import { Toggle } from "./components/ConfigFields";
 import DeviceTelemetry from "./components/DeviceTelemetry";
 import Icon from "./components/Icon";
+import LiveDroneList from "./components/LiveDroneList";
 import LogViewer from "./components/LogViewer";
 import SceneSelector from "./components/SceneSelector";
 import TargetEditor from "./components/TargetEditor";
@@ -181,7 +182,8 @@ export default function App() {
     deviceEnabled(cfg, id),
   ).length;
   const selectedState =
-    page === "targets" ? null : deviceState(cfg, page, status);
+    page === "targets" || page === "drones" ? null : deviceState(cfg, page, status);
+  const droneCount = status?.droneGroups?.reduce((count, group) => count + group.drones.length, 0) ?? 0;
   const connections =
     status?.modules?.reduce(
       (sum, item) => sum + (item.connectionCount ?? 0),
@@ -257,6 +259,16 @@ export default function App() {
             })}
           </nav>
           <Button type="text"
+            className={`targets-nav${page === "drones" ? " is-selected" : ""}`}
+            onClick={() => setPage("drones")}
+            aria-current={page === "drones" ? "page" : undefined}
+            title={t("drones.title")}
+          >
+            <Icon name="compass" />
+            <span>{t("drones.title")}</span>
+            <span className="count">{running ? droneCount : ""}</span>
+          </Button>
+          <Button type="text"
             className={`targets-nav${page === "targets" ? " is-selected" : ""}`}
             onClick={() => setPage("targets")}
             aria-current={page === "targets" ? "page" : undefined}
@@ -283,11 +295,11 @@ export default function App() {
       <div className="simulator-main">
         <header className="app-header">
           <div className="page-title">
-            <h1>
+            <h1 id="simulator-page-title">
               {t(
                 page === "targets"
                   ? "config.targetsAndPosition"
-                  : `devices.${page}`,
+                  : page === "drones" ? "drones.title" : `devices.${page}`,
               )}
             </h1>
           </div>
@@ -345,7 +357,7 @@ export default function App() {
 
         <main className="config-workspace">
           <div className="workspace-scroll" key={page}>
-            {locked && (
+            {locked && page !== "drones" && (
               <p className="read-only">
                 {t(
                   page === "detection" && cfg.joint_direction.enabled && running
@@ -356,7 +368,9 @@ export default function App() {
                 )}
               </p>
             )}
-            {page === "targets" ? (
+            {page === "drones" ? (
+              <LiveDroneList status={status} disabled={action !== null} refreshStatus={refreshStatus} />
+            ) : page === "targets" ? (
               <div className="target-config">
                 <TargetEditor
                   cfg={cfg}

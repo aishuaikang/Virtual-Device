@@ -71,6 +71,11 @@ func TestJointDirectionSharesHopsWithNearFrequencies(t *testing.T) {
 			if fields["seq"] != strconv.Itoa(hop+1) {
 				t.Fatalf("sequence must advance per module: %v", fields)
 			}
+			drones := g.DroneSnapshots(2000 + face)
+			if len(drones) != 1 || drones[0].Model != fields["model"] || drones[0].Position != nil ||
+				fmt.Sprintf("%.1f", drones[0].Freq) != fields["freq"] || fmt.Sprintf("%.1f", drones[0].RSSI) != fields["rssi"] {
+				t.Fatalf("hop %d face %d: snapshot %v does not match %v", hop, face, drones, fields)
+			}
 		}
 	}
 }
@@ -83,6 +88,9 @@ func TestJointDirectionMissingFacesAndMultipleTargets(t *testing.T) {
 	for _, deviceID := range []int{2000, 2002, 9999} {
 		if g.GenerateDetectionData(deviceID, nil) != nil {
 			t.Fatalf("missing face %d must not fabricate a target", deviceID)
+		}
+		if drones := g.DroneSnapshots(deviceID); len(drones) != 0 {
+			t.Fatalf("missing face %d produced drone snapshots: %v", deviceID, drones)
 		}
 	}
 	if g.GenerateDetectionData(2001, nil) == nil {

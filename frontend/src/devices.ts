@@ -11,7 +11,7 @@ export const DEVICES = [
 ] as const;
 
 export type DeviceId = (typeof DEVICES)[number]["id"];
-export type PageId = DeviceId | "targets";
+export type PageId = DeviceId | "targets" | "drones";
 
 export function detections(cfg: config.Config) {
   return cfg.detections?.length ? cfg.detections : [cfg.detection];

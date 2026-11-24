@@ -164,6 +164,21 @@ func (a *App) GetStatus() engine.Status {
 	return a.engine.GetStatus()
 }
 
+// SetDroneHeading changes the direction of a live simulated drone.
+func (a *App) SetDroneHeading(id string, heading float64, manual bool) error {
+	return a.engine.SetDroneHeading(id, heading, manual)
+}
+
+// SetDroneFlight applies a manual heading and speed or resumes automatic flight.
+func (a *App) SetDroneFlight(id string, heading float64, speed float64, manual bool) error {
+	return a.engine.SetDroneFlight(id, heading, &speed, manual)
+}
+
+// SetDroneReporting applies a per-target reporting mode and fixed frequency.
+func (a *App) SetDroneReporting(id string, mode string, frequency int) error {
+	return a.engine.SetDroneReporting(id, mode, frequency)
+}
+
 // ---- 配置 ----
 
 // GetDefaultConfig 返回默认配置

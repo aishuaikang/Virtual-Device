@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"virtual-device-ui/internal/config"
 	"virtual-device-ui/internal/utils"
 
@@ -35,12 +36,16 @@ type MockDataGenerator interface {
 // mockDataGenerator Mock数据生成器
 type mockDataGenerator struct {
 	faker *gofakeit.Faker
+	now   func() time.Time
 
-	mu              sync.RWMutex // 保护并发访问
-	droneList       []*DroneInfo
-	droneIndex      int
-	predefinedCount int // 预定义无人机数量
-	randomCount     int // 随机无人机数量
+	mu               sync.RWMutex // 保护并发访问
+	droneList        []*DroneInfo
+	droneOrder       []int
+	droneIndex       int
+	predefinedCount  int // 预定义无人机数量
+	randomCount      int // 随机无人机数量
+	detection        bool
+	reportingChanged chan struct{}
 
 	droneDidList []string
 	droneRidList []string
@@ -76,7 +81,15 @@ func (m *mockDataGenerator) TotalDroneCount() int {
 }
 
 // NewMockDataGenerator 创建新的Mock数据生成器
-func NewMockDataGenerator(droneCount int) MockDataGenerator {
+func NewMockDataGenerator(droneCount int) DroneGenerator {
+	return newMockDataGenerator(droneCount, false)
+}
+
+func NewDetectionDataGenerator(droneCount int) DroneGenerator {
+	return newMockDataGenerator(droneCount, true)
+}
+
+func newMockDataGenerator(droneCount int, detection bool) *mockDataGenerator {
 	faker := gofakeit.New(uint64(rand.Int63()))
 	cfg := config.GetConfig()
 
@@ -93,10 +106,14 @@ func NewMockDataGenerator(droneCount int) MockDataGenerator {
 
 	m := &mockDataGenerator{
 		faker:               faker,
+		now:                 time.Now,
 		droneList:           make([]*DroneInfo, totalCount),
+		droneOrder:          make([]int, totalCount),
 		droneIndex:          0,
 		predefinedCount:     predefinedCount,
 		randomCount:         randomCount,
+		detection:           detection,
+		reportingChanged:    make(chan struct{}),
 		droneDidList:        make([]string, totalCount),
 		droneRidList:        make([]string, totalCount),
 		deviceGPS:           GPS{Lat: cfg.CenterPoint.Lat, Lng: cfg.CenterPoint.Lng},
@@ -120,6 +137,7 @@ func (m *mockDataGenerator) initializeDrones() {
 	totalCount := m.predefinedCount + m.randomCount
 
 	for i := range totalCount {
+		m.droneOrder[i] = i
 		m.droneDidList[i] = ""
 		m.droneRidList[i] = ""
 
@@ -186,6 +204,7 @@ func (m *mockDataGenerator) initializeDrones() {
 		}
 
 		m.droneList[i] = &DroneInfo{
+			runtimeID:      newDroneID(),
 			Serial:         serial,
 			Model:          model,
 			DetectionModel: m.generateDetectionModel(), // 为每个无人机分配固定的侦测型号
@@ -317,6 +336,7 @@ func (m *mockDataGenerator) RefreshRandomDrones() {
 		}
 
 		m.droneList[i] = &DroneInfo{
+			runtimeID:      newDroneID(),
 			Serial:         serial,
 			Model:          model,
 			DetectionModel: detectionModel, // 保持侦测型号不变
@@ -368,37 +388,29 @@ func (m *mockDataGenerator) RefreshRandomDrones() {
 		}
 	}
 
+	m.notifyReportingChanged()
 	log.Printf("====== 批次 %d 刷新完成，共生成 %d 条数据 ======", m.batchCounter, m.randomCount)
 	log.Printf("批次范围: Batch%06d-Seq%04d 到 Batch%06d-Seq%04d",
 		m.batchCounter, 1, m.batchCounter, m.randomCount)
 }
 
-// shuffleDroneList 打乱无人机列表
-func (m *mockDataGenerator) shuffleDroneList() {
-	rand.Shuffle(len(m.droneList), func(i, j int) {
-		m.droneList[i], m.droneList[j] = m.droneList[j], m.droneList[i]
-	})
-}
-
-// getCurrentDroneInfo 获取当前无人机信息
-func (m *mockDataGenerator) getCurrentDroneInfo() *DroneInfo {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if len(m.droneList) == 0 {
-		return nil
+// nextDrone rotates targets using the module's reporting interval. The caller holds m.mu.
+func (m *mockDataGenerator) nextDrone() *DroneInfo {
+	// The remaining part of this round and one full shuffled round cover every target.
+	for range 2 * len(m.droneList) {
+		drone := m.droneList[m.droneOrder[m.droneIndex]]
+		m.droneIndex++
+		if m.droneIndex == len(m.droneOrder) {
+			rand.Shuffle(len(m.droneOrder), func(i, j int) {
+				m.droneOrder[i], m.droneOrder[j] = m.droneOrder[j], m.droneOrder[i]
+			})
+			m.droneIndex = 0
+		}
+		if drone.reportFrequency() == 0 {
+			return drone
+		}
 	}
-
-	drone := m.droneList[m.droneIndex]
-	m.droneIndex++
-
-	// 当索引到达列表末尾时，打乱列表并重置索引
-	if m.droneIndex >= len(m.droneList) {
-		m.shuffleDroneList()
-		m.droneIndex = 0
-	}
-
-	return drone
+	return nil
 }
 
 // generateSerial 生成类似真实的设备序列号（不带批次序号，用于预定义无人机）
@@ -594,8 +606,17 @@ func (m *mockDataGenerator) generateDroneGPSAroundPilot(pilotGPS GPS, minDistanc
 	return GPS{Lat: lat, Lng: lng}
 }
 
+func (m *mockDataGenerator) advanceDrone(drone *DroneInfo, now time.Time) {
+	cfg := config.GetConfig()
+	// 打乱上报顺序后，同一架无人机的间隔可能接近两轮扫描。
+	maxGap := max(10*time.Second, time.Duration(2*len(m.droneList))*time.Duration(cfg.MaxPushSpeed)*time.Millisecond)
+	drone.advanceFlight(m.faker, cfg, now, maxGap)
+}
+
 // GenerateAnalysisData 随机生成DID和RID数据，包括混合数据包（粘包）
 func (m *mockDataGenerator) GenerateAnalysisData(deviceID int) fmt.Stringer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	// 根据配置的概率生成空数据包
 	cfg := config.GetConfig()
@@ -614,16 +635,28 @@ func (m *mockDataGenerator) GenerateAnalysisData(deviceID int) fmt.Stringer {
 		}
 	}
 
-	droneInfo := m.getCurrentDroneInfo()
+	droneInfo := m.nextDrone()
 	if droneInfo == nil {
+		if len(m.droneList) != 0 {
+			return nil
+		}
 		return &EmptyPacketData{
 			Freq: m.generateFreq(),
 			RSSI: m.faker.IntRange(-90, -30),
 		}
 	}
+	return m.generateDroneAnalysisData(deviceID, droneInfo, m.now(), true)
+}
+
+func (m *mockDataGenerator) generateDroneAnalysisData(deviceID int, droneInfo *DroneInfo, now time.Time, mixed bool) (packet fmt.Stringer) {
+	m.advanceDrone(droneInfo, now)
+	defer func() {
+		droneInfo.lastSample = analysisDroneSample(packet)
+		droneInfo.lastSample.at = now
+	}()
 
 	// 30%概率生成混合数据包（含有数据+WiFi，模拟粘包）
-	if m.faker.IntRange(0, 10) < 3 {
+	if mixed && m.faker.IntRange(0, 10) < 3 {
 		if slices.Contains(m.droneRidList, droneInfo.Serial) {
 			return m.generateMixedPacket(droneInfo, "RID", deviceID)
 		} else if slices.Contains(m.droneDidList, droneInfo.Serial) {
@@ -666,20 +699,19 @@ func (m *mockDataGenerator) generateDID(deviceID int, droneInfo *DroneInfo) *Did
 	homeLng := baseGPS.Lng + m.faker.Float64Range(-0.01, 0.01)
 	homeGPS := fmt.Sprintf("%.6f,%.6f", homeLng, homeLat)
 
+	east, north := math.Sincos(droneInfo.Direction * math.Pi / 180)
 	return &Did{
 		Num:       m.faker.IntRange(1, 100),
 		Device:    deviceID,
-		DroneInfo: droneInfo.GenerateRandomDroneInfo(m.faker),
+		DroneInfo: droneInfo.sample(m.faker),
 		UUID:      m.faker.UUID(),
 		HomeGPS:   homeGPS,
 		Height:    m.generateHeight(),
 		Altitude:  m.faker.Float64Range(0.0, 120.0),
-		EastV:     m.faker.Float64Range(-20.0, 20.0),
-		NorthV:    m.faker.Float64Range(-20.0, 20.0),
-		UpV:       m.faker.Float64Range(-10.0, 10.0),
+		EastV:     droneInfo.Speed * east,
+		NorthV:    droneInfo.Speed * north,
 		Distance:  m.faker.Float64Range(0.0, 10.0),
 	}
-
 }
 
 func (m *mockDataGenerator) isDJIModel(model string) bool {
@@ -849,11 +881,8 @@ func (m *mockDataGenerator) parseO3PlusO4Line(line string) (*O3PlusO4PredefinedD
 }
 
 // getNextO3PlusO4Data 获取下一条 O3+/O4 预定义数据
-// 如果有预定义数据则返回数据，否则返回 nil
+// 调用方持有 m.mu。如果有预定义数据则返回数据，否则返回 nil。
 func (m *mockDataGenerator) getNextO3PlusO4Data() *O3PlusO4PredefinedData {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if len(m.o3PlusO4DataList) == 0 {
 		return nil
 	}
@@ -974,25 +1003,28 @@ func (m *mockDataGenerator) generateRID(droneInfo *DroneInfo) *RID {
 	// 生成SSID（RID前缀+序列号）
 	// ssid := fmt.Sprintf("RID-%s", serial)
 
-	newDroneInfo := droneInfo.GenerateRandomDroneInfo(m.faker)
+	newDroneInfo := droneInfo.sample(m.faker)
 
-	if m.isDJIModel(newDroneInfo.Model) && !strings.HasPrefix(newDroneInfo.Serial, ridSerialPrefix) {
-		newDroneInfo.Serial = ridSerialPrefix + newDroneInfo.Serial
-	}
+	newDroneInfo.Serial = m.ridSerial(newDroneInfo)
 
 	return &RID{
 		SSID:      newDroneInfo.Serial,
 		DroneInfo: newDroneInfo,
 		UAType:    UATypeEnum(m.faker.IntRange(0, 15)),
-		Speed:     m.faker.Float64Range(0.0, 25.0),
-		VSpeed:    m.faker.Float64Range(-10.0, 10.0),
-		Direction: m.faker.IntRange(-181, 360),
+		Speed:     newDroneInfo.Speed,
+		Direction: int(math.Round(utils.NormalizeAngle(newDroneInfo.Direction))) % 360,
 		AltitudeP: m.faker.Float64Range(-200.0, 500.0),
 		AltitudeG: m.faker.Float64Range(0.0, 500.0),
 		HeightAGL: float64(m.generateHeight()),
 		MAC:       mac,
 	}
+}
 
+func (m *mockDataGenerator) ridSerial(drone *DroneInfo) string {
+	if m.isDJIModel(drone.Model) && !strings.HasPrefix(drone.Serial, ridSerialPrefix) {
+		return ridSerialPrefix + drone.Serial
+	}
+	return drone.Serial
 }
 
 // generateMixedPacket 生成混合数据包（模拟粘包情况）
@@ -1046,8 +1078,13 @@ func (m *mockDataGenerator) GenerateDetectionData(deviceID int, command *utils.D
 		}
 	}
 
-	droneInfo := m.getCurrentDroneInfo()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	droneInfo := m.nextDrone()
 	if droneInfo == nil {
+		if len(m.droneList) != 0 {
+			return nil
+		}
 		return &SpectrumData{
 			Device: deviceID,
 			Model:  "NoDrone",
@@ -1055,16 +1092,22 @@ func (m *mockDataGenerator) GenerateDetectionData(deviceID int, command *utils.D
 			RSSI:   0,
 		}
 	}
+	return m.generateDroneDetectionData(deviceID, droneInfo, m.now())
+}
 
-	newDroneInfo := droneInfo.GenerateRandomDroneInfo(m.faker)
+func (m *mockDataGenerator) generateDroneDetectionData(deviceID int, droneInfo *DroneInfo, now time.Time) *SpectrumData {
+	m.advanceDrone(droneInfo, now)
 
-	return &SpectrumData{
+	packet := &SpectrumData{
 		Device:      deviceID,
 		Model:       droneInfo.DetectionModel, // 使用无人机固定的侦测型号
 		Freq:        droneInfo.Freq,           // 使用无人机固定的频率
-		RSSI:        float64(newDroneInfo.RSSI) + m.faker.Float64Range(-0.9, 0.9),
+		RSSI:        float64(m.faker.IntRange(droneInfo.RSSI-10, droneInfo.RSSI+10)) + m.faker.Float64Range(-0.9, 0.9),
 		ExtraFields: m.generateSpectrumExtraFields(droneInfo),
 	}
+	droneInfo.lastSample = detectionDroneSample(droneInfo, packet.RSSI)
+	droneInfo.lastSample.at = now
+	return packet
 }
 
 func (m *mockDataGenerator) GenerateSpectrumFrame(command *utils.DetectionCommand) []byte {
@@ -1191,7 +1234,7 @@ func (m *mockDataGenerator) generateDirectionDetectionData(command *utils.Detect
 		ExtraFields: []SpectrumExtraField{
 			{
 				Key:   "id",
-				Value: fmt.Sprintf("%d", 10000+spectrumSeed(droneInfo.Serial, droneInfo.Model)%90000),
+				Value: spectrumSignalID(spectrumSeed(droneInfo.Serial, droneInfo.Model)),
 			},
 			{
 				Key:   "seq",
@@ -1263,7 +1306,7 @@ func (m *mockDataGenerator) generateSpectrumExtraFields(droneInfo *DroneInfo) []
 	fields := []SpectrumExtraField{
 		{
 			Key:   "id",
-			Value: fmt.Sprintf("%d", 10000+seed%90000),
+			Value: spectrumSignalID(seed),
 		},
 		{
 			Key:   "seq",

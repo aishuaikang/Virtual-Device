@@ -32,6 +32,12 @@ export function SelectDirectory(arg1:string,arg2:string):Promise<string>;
 
 export function SelectFile(arg1:string,arg2:string):Promise<string>;
 
+export function SetDroneFlight(arg1:string,arg2:number,arg3:number,arg4:boolean):Promise<void>;
+
+export function SetDroneHeading(arg1:string,arg2:number,arg3:boolean):Promise<void>;
+
+export function SetDroneReporting(arg1:string,arg2:string,arg3:number):Promise<void>;
+
 export function SetLanguage(arg1:string):Promise<void>;
 
 export function StartEngine(arg1:config.Config):Promise<void>;

@@ -419,59 +419,72 @@ func (f *detectionUDPServer) handleCommand(ctx context.Context, session *clientS
 	addrStr := addr.String()
 	minSpeed := f.config.MinPushSpeed
 	maxSpeed := f.config.MaxPushSpeed
-	for {
-		randomInterval := nextDetectionPushInterval(command, minSpeed, maxSpeed)
+	nextInterval := func() time.Duration {
+		return time.Duration(nextDetectionPushInterval(command, minSpeed, maxSpeed)) * time.Millisecond
+	}
+	timer := time.NewTimer(nextInterval())
+	defer timer.Stop()
+	var flightReports *mocks.DroneReports
+	if !command.IsSpectrumAnalysis() && !command.UsesDirectionData() {
+		flightReports = mocks.NewDroneReports(f.mock)
+	}
+	defer flightReports.Stop()
 
-		timer := time.NewTimer(time.Duration(randomInterval) * time.Millisecond)
+	sendData := func(data fmt.Stringer, regular bool) {
+		session.mu.Lock()
+		userDefinedModel := session.savedFingerprintModel
+		userDefinedFrequency := session.savedFingerprintFrequency
+		session.mu.Unlock()
+		if userDefinedModel != "" {
+			if !regular {
+				return
+			}
+			data = detectionString(fmt.Sprintf(
+				"device=%d, model=%s (user defined), freq=%.1f, rssi=-45.0,\r\n",
+				f.deviceId,
+				userDefinedModel,
+				float64(userDefinedFrequency),
+			))
+		}
+		if data == nil {
+			return
+		}
+		// The receiver parses one target per datagram, including in a shared scan round.
+		for _, payload := range strings.SplitAfter(data.String(), "\n") {
+			if strings.TrimSpace(payload) == "" {
+				continue
+			}
+			if _, err := conn.WriteToUDP([]byte(payload), addr); err != nil {
+				log.Printf("[%s-%d-%s] 发送侦测数据失败: %v", f.title, f.deviceId, addrStr, err)
+				continue
+			}
+			log.Printf("[%s-%d-%s] 发送侦测数据: %s", f.title, f.deviceId, addrStr, payload)
+			f.touchSession(session)
+		}
+	}
+
+	for {
+		flightReady, reportingChanged := flightReports.Wait()
 		select {
 		case <-ctx.Done():
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
 			return
+		case <-reportingChanged:
+			continue
+		case <-flightReady:
+			sendData(flightReports.Generate(f.deviceId), false)
 		case <-timer.C:
 			if command.IsSpectrumAnalysis() {
 				data := f.mock.GenerateSpectrumFrame(command)
 				if _, err := conn.WriteToUDP(data, addr); err != nil {
 					log.Printf("[%s-%d-%s] 发送频谱分析数据失败: %v", f.title, f.deviceId, addrStr, err)
-					continue
+				} else {
+					log.Printf("[%s-%d-%s] 发送频谱分析数据: len=%d band=%d-%dMHz", f.title, f.deviceId, addrStr, len(data), command.BandStart, command.BandStop)
+					f.touchSession(session)
 				}
-				log.Printf("[%s-%d-%s] 发送频谱分析数据: len=%d band=%d-%dMHz", f.title, f.deviceId, addrStr, len(data), command.BandStart, command.BandStop)
-				f.touchSession(session)
-				continue
+			} else {
+				sendData(f.mock.GenerateDetectionData(f.deviceId, command), true)
 			}
-
-			data := f.mock.GenerateDetectionData(f.deviceId, command)
-			session.mu.Lock()
-			userDefinedModel := session.savedFingerprintModel
-			userDefinedFrequency := session.savedFingerprintFrequency
-			session.mu.Unlock()
-			if userDefinedModel != "" {
-				data = detectionString(fmt.Sprintf(
-					"device=%d, model=%s (user defined), freq=%.1f, rssi=-45.0,\r\n",
-					f.deviceId,
-					userDefinedModel,
-					float64(userDefinedFrequency),
-				))
-			}
-			if data == nil {
-				continue
-			}
-			// The receiver parses one target per datagram, including in a shared scan round.
-			for _, payload := range strings.SplitAfter(data.String(), "\n") {
-				if strings.TrimSpace(payload) == "" {
-					continue
-				}
-				if _, err := conn.WriteToUDP([]byte(payload), addr); err != nil {
-					log.Printf("[%s-%d-%s] 发送侦测数据失败: %v", f.title, f.deviceId, addrStr, err)
-					continue
-				}
-				log.Printf("[%s-%d-%s] 发送侦测数据: %s", f.title, f.deviceId, addrStr, payload)
-				f.touchSession(session)
-			}
+			timer.Reset(nextInterval())
 		}
 	}
 }

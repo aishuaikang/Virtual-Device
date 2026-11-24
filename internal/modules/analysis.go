@@ -265,26 +265,43 @@ func (a *analysis) reportData(ctx context.Context, clientAddr string, send func(
 	defer reportTimer.Stop()
 	defer heartbeatTicker.Stop()
 
+	flightReports := mocks.NewDroneReports(a.mock)
+	defer flightReports.Stop()
+	deviceField := fmt.Sprintf("device=%d,", a.deviceIDs[0])
+	sendData := func(packet fmt.Stringer) bool {
+		if packet == nil {
+			return true
+		}
+		// 每轮只生成一次，逐设备复制报文，保持无人机数据与加密内容一致。
+		data := packet.String()
+		for _, deviceID := range a.deviceIDs {
+			payload := strings.ReplaceAll(data, deviceField, fmt.Sprintf("device=%d,", deviceID))
+			if !send("业务数据", payload) {
+				return false
+			}
+			sendCount++
+			if sendCount%100 == 0 {
+				log.Printf("设备ID=%v [%s] 已发送 %d 条数据到 %s", a.deviceIDs, a.title, sendCount, clientAddr)
+			}
+		}
+		return true
+	}
+
 	for {
+		flightReady, reportingChanged := flightReports.Wait()
 		select {
 		case <-ctx.Done():
 			log.Printf("设备ID=%v [%s] 数据发送协程退出（session取消），目标: %s, 已发送: %d条", a.deviceIDs, a.title, clientAddr, sendCount)
 			return
+		case <-reportingChanged:
+			continue
+		case <-flightReady:
+			if !sendData(flightReports.Generate(a.deviceIDs[0])) {
+				return
+			}
 		case <-reportTimer.C:
-			// 每轮只生成一次，逐设备复制报文，保持无人机数据与加密内容一致。
-			data := a.mock.GenerateAnalysisData(a.deviceIDs[0]).String()
-			deviceField := fmt.Sprintf("device=%d,", a.deviceIDs[0])
-			for _, deviceID := range a.deviceIDs {
-				payload := strings.ReplaceAll(data, deviceField, fmt.Sprintf("device=%d,", deviceID))
-				if !send("业务数据", payload) {
-					return
-				}
-
-				sendCount++
-				// 每100条数据打印一次日志，避免日志过多
-				if sendCount%100 == 0 {
-					log.Printf("设备ID=%v [%s] 已发送 %d 条数据到 %s", a.deviceIDs, a.title, sendCount, clientAddr)
-				}
+			if !sendData(a.mock.GenerateAnalysisData(a.deviceIDs[0])) {
+				return
 			}
 			reportTimer.Reset(a.nextReportInterval(minSpeed, maxSpeed))
 		case <-heartbeatTicker.C:

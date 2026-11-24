@@ -58,6 +58,18 @@ export function SelectFile(arg1, arg2) {
   return window['go']['main']['App']['SelectFile'](arg1, arg2);
 }
 
+export function SetDroneFlight(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SetDroneFlight'](arg1, arg2, arg3, arg4);
+}
+
+export function SetDroneHeading(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetDroneHeading'](arg1, arg2, arg3);
+}
+
+export function SetDroneReporting(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetDroneReporting'](arg1, arg2, arg3);
+}
+
 export function SetLanguage(arg1) {
   return window['go']['main']['App']['SetLanguage'](arg1);
 }

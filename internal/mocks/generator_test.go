@@ -3,8 +3,10 @@ package mocks
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"virtual-device-ui/internal/config"
 	"virtual-device-ui/internal/utils"
@@ -92,6 +94,47 @@ func assertBackendCompatibleRIDSerial(t *testing.T, serial string) {
 	}
 }
 
+func TestDetectionDroneDistanceUsesElapsedTime(t *testing.T) {
+	originalCfg := config.GetConfig()
+	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
+	config.SetGlobalConfig(config.DefaultConfig())
+
+	for _, tt := range []struct {
+		name    string
+		count   int
+		elapsed time.Duration
+	}{
+		{name: "single target with fast reports", count: 1, elapsed: 250 * time.Millisecond},
+		{name: "three targets taking turns", count: 3, elapsed: 2 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			now := time.Unix(100, 0)
+			g := newMockDataGenerator(tt.count, true)
+			g.now = func() time.Time { return now }
+			for range tt.count {
+				g.GenerateDetectionData(2000, nil)
+			}
+			positions := make([]GPS, tt.count)
+			for i, drone := range g.droneList {
+				positions[i] = drone.DroneGPS
+			}
+
+			now = now.Add(tt.elapsed)
+			for range tt.count {
+				g.GenerateDetectionData(2000, nil)
+			}
+			for i, drone := range g.droneList {
+				start, end := positions[i], drone.DroneGPS
+				got := utils.CalculateDistance(start.Lat, start.Lng, end.Lat, end.Lng)
+				want := drone.Speed * tt.elapsed.Seconds()
+				if math.Abs(got-want) > 0.001 {
+					t.Errorf("drone %d moved %.3f m in %s, want %.3f m", i, got, tt.elapsed, want)
+				}
+			}
+		})
+	}
+}
+
 func TestGenerateDetectionDataMixesSignalSNAndMovingGPSWithLegacyPackets(t *testing.T) {
 	originalCfg := config.GetConfig()
 	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
@@ -101,10 +144,13 @@ func TestGenerateDetectionDataMixesSignalSNAndMovingGPSWithLegacyPackets(t *test
 		{Serial: "03Z1549902", Model: "Mini 3 Pro", Freq: 5745, RSSI: -60, DroneGPS: config.GPS{Lng: 121.513322, Lat: 31.334806}},
 	}
 	config.SetGlobalConfig(cfg)
-	generator := NewMockDataGenerator(2).(*mockDataGenerator)
+	generator := newMockDataGenerator(2, false)
+	now := time.Unix(100, 0)
+	generator.now = func() time.Time { return now }
 	var previousGPS string
 	positioned, legacy := 0, 0
 	for range 4 {
+		now = now.Add(time.Second)
 		packet := generator.GenerateDetectionData(32538, nil).(*SpectrumData)
 		fields := make(map[string]string)
 		for _, field := range packet.ExtraFields {
@@ -163,6 +209,162 @@ func TestGenerateDetectionDataKeepsPacketFormatsAfterRefresh(t *testing.T) {
 			t.Fatalf("round %d has %d GPS packets, want 1", round, positioned)
 		}
 		generator.RefreshRandomDrones()
+	}
+}
+
+func TestManualHeadingSurvivesPredefinedDroneRefresh(t *testing.T) {
+	originalCfg := config.GetConfig()
+	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
+	cfg := config.DefaultConfig()
+	cfg.MaxDistanceFromCenterPoint = 1
+	cfg.PredefinedDrones = []config.PredefinedDrone{
+		{Serial: "TEST-0001", Model: "Mini 3 Pro", Freq: 5745, RSSI: -56, DroneGPS: config.GPS{Lng: 121.513321, Lat: 31.334805}},
+	}
+	config.SetGlobalConfig(cfg)
+	g := newMockDataGenerator(3, true)
+	now := time.Unix(100, 0)
+	g.now = func() time.Time { return now }
+	initial := g.DroneSnapshots(2000)
+	if initial[1].Position != nil || initial[1].SignalID == "" {
+		t.Fatalf("expected a signal-only target with an ID, got %+v", initial[1])
+	}
+	if found, err := g.SetDroneFlight(initial[1].ID, 90, nil, true); !found || err == nil {
+		t.Fatalf("signal-only target accepted heading: found=%v err=%v", found, err)
+	}
+	for _, invalid := range []float64{-1, 361, math.NaN(), math.Inf(1)} {
+		if found, err := g.SetDroneFlight(initial[0].ID, invalid, nil, true); !found || err == nil {
+			t.Fatalf("accepted heading %v: found=%v err=%v", invalid, found, err)
+		}
+	}
+	const heading = 137.5
+	if found, err := g.SetDroneFlight(initial[0].ID, heading, nil, true); !found || err != nil {
+		t.Fatalf("set heading: found=%v err=%v", found, err)
+	}
+	now = now.Add(time.Second)
+	for range len(initial) {
+		g.GenerateDetectionData(2000, nil)
+	}
+	before := g.DroneSnapshots(2000)[0]
+	if before.Heading == nil || *before.Heading != heading || !before.Manual {
+		t.Fatalf("first report did not retain the selected heading: %+v", before)
+	}
+	if bearing := utils.CalculateBearing(initial[0].Position.Lat, initial[0].Position.Lng, before.Position.Lat, before.Position.Lng); math.Abs(bearing-heading) > 0.01 {
+		t.Fatalf("position moved toward %.2f°, want %.2f°", bearing, heading)
+	}
+	g.RefreshRandomDrones()
+	after := g.DroneSnapshots(2000)
+	if after[0].ID != before.ID || !after[0].Manual || after[0].Position == nil || *after[0].Position != *before.Position {
+		t.Fatalf("refresh changed the predefined target: before=%+v after=%+v", before, after[0])
+	}
+	if found, err := g.SetDroneFlight(initial[2].ID, 180, nil, true); found || err != nil {
+		t.Fatalf("expired target accepted heading: found=%v err=%v", found, err)
+	}
+	if found, err := g.SetDroneFlight(before.ID, 0, nil, false); !found || err != nil || g.DroneSnapshots(2000)[0].Manual {
+		t.Fatalf("resume automatic flight: found=%v err=%v", found, err)
+	}
+}
+
+func TestManualDroneFlightChangesSpeedAndHeadingAtCommandTime(t *testing.T) {
+	originalCfg := config.GetConfig()
+	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
+	cfg := config.DefaultConfig()
+	cfg.Analysis.EmptyPacketProbability = 0
+	start := config.GPS{Lng: 121.513321, Lat: 31.334805}
+	cfg.PredefinedDrones = []config.PredefinedDrone{
+		{Serial: "TEST-0001", Model: "Air 2S", Type: "DID", Freq: 5745, RSSI: -56, DroneGPS: start},
+	}
+	config.SetGlobalConfig(cfg)
+	now := time.Unix(100, 0)
+	g := newMockDataGenerator(1, false)
+	g.now = func() time.Time { return now }
+	g.GenerateAnalysisData(2000)
+	id := g.DroneSnapshots(2000)[0].ID
+	setFlight := func(heading, speed float64) {
+		t.Helper()
+		if found, err := g.SetDroneFlight(id, heading, &speed, true); !found || err != nil {
+			t.Fatalf("set flight: found=%v err=%v", found, err)
+		}
+	}
+
+	for _, invalid := range []float64{-1, 31, math.NaN(), math.Inf(1)} {
+		if found, err := g.SetDroneFlight(id, 0, &invalid, true); !found || err == nil {
+			t.Fatalf("accepted invalid speed %v: found=%v err=%v", invalid, found, err)
+		}
+	}
+	reports := NewDroneReports(g)
+	setFlight(90, 20)
+	now = now.Add(500 * time.Millisecond)
+	setFlight(0, 24)
+	if live := g.DroneSnapshots(2000)[0]; live.Position == nil || *live.Position != start || live.Speed == nil || *live.Speed != 24 {
+		t.Fatalf("unexpected status before next report: %+v", live)
+	}
+	now = now.Add(500 * time.Millisecond)
+	packet := reports.Generate(2000).String()
+	live := g.DroneSnapshots(2000)[0]
+	if live.Position == nil {
+		t.Fatal("missing reported position")
+	}
+	lat, lng := utils.CalculateDestination(start.Lat, start.Lng, 10, 90)
+	lat, lng = utils.CalculateDestination(lat, lng, 12, 0)
+	if distance := utils.CalculateDistance(live.Position.Lat, live.Position.Lng, lat, lng); distance > 0.001 {
+		t.Fatalf("position after changing direction and speed was %.3f m from expected", distance)
+	}
+	if !strings.Contains(packet, "EastV=0.0, NothV=24.0,UpV=0.0,") {
+		t.Fatalf("DID report did not carry the commanded velocity: %s", packet)
+	}
+
+	setFlight(0, 0)
+	now = now.Add(2 * time.Second)
+	reports.Generate(2000)
+	hover := g.DroneSnapshots(2000)[0]
+	if *hover.Position != *live.Position || hover.Speed == nil || *hover.Speed != 0 {
+		t.Fatalf("hover should hold position at zero speed: %+v", hover)
+	}
+	if found, err := g.SetDroneFlight(id, 0, nil, false); !found || err != nil {
+		t.Fatalf("resume automatic flight: found=%v err=%v", found, err)
+	}
+	now = now.Add(time.Minute)
+	reports.Generate(2000)
+	reconnected := g.DroneSnapshots(2000)[0]
+	if *reconnected.Position != *hover.Position || reconnected.Manual {
+		t.Fatalf("resume after a reporting gap should retain position: %+v", reconnected)
+	}
+	now = now.Add(time.Second)
+	reports.Generate(2000)
+	if next := g.DroneSnapshots(2000)[0]; *next.Position == *reconnected.Position || next.Manual || next.Speed == nil || *next.Speed < 1 || *next.Speed > 10 {
+		t.Fatalf("automatic flight did not resume: %+v", next)
+	}
+}
+
+func TestAnalysisDroneSnapshotUsesRIDReportIdentity(t *testing.T) {
+	originalCfg := config.GetConfig()
+	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
+	cfg := config.DefaultConfig()
+	cfg.Analysis.EmptyPacketProbability = 0
+	cfg.PredefinedDrones = []config.PredefinedDrone{
+		{Serial: "TEST00000001", Model: "Mini 3 Pro", Type: "RID", Freq: 2437, RSSI: -55},
+	}
+	config.SetGlobalConfig(cfg)
+	g := NewMockDataGenerator(1)
+	id := g.DroneSnapshots(2000)[0].ID
+	speed := 18.5
+	if found, err := g.SetDroneFlight(id, 360, &speed, true); !found || err != nil {
+		t.Fatalf("set heading: found=%v err=%v", found, err)
+	}
+	packet := NewDroneReports(g).Generate(2000).String()
+	drone := g.DroneSnapshots(2000)[0]
+	if drone.ID != id || drone.Serial != "1581TEST00000001" || drone.Protocol != "RID" || drone.SampleAt == "" || drone.Position == nil || drone.Heading == nil || *drone.Heading != 0 || drone.Speed == nil || *drone.Speed != speed {
+		t.Fatalf("unexpected RID snapshot: %+v", drone)
+	}
+	for _, field := range []string{
+		"serial=" + drone.Serial + ",",
+		fmt.Sprintf("drone_GPS=%.6f,%.6f,", drone.Position.Lng, drone.Position.Lat),
+		fmt.Sprintf("rssi=%.0f, freq=%.1f", drone.RSSI, drone.Freq),
+		"speed=18.5, Vspeed=0.0, direc=0,",
+	} {
+		if !strings.Contains(packet, field) {
+			t.Fatalf("latest RID report missing %q: %s", field, packet)
+		}
 	}
 }
 

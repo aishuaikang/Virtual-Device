@@ -23,14 +23,27 @@ type ModuleStatus struct {
 	ClientAddresses []string `json:"clientAddresses,omitempty"`
 }
 
+type DroneGroup struct {
+	Module    string                `json:"module"`
+	DeviceIDs []int                 `json:"deviceIds"`
+	Drones    []mocks.DroneSnapshot `json:"drones"`
+}
+
 // Status 整体引擎状态
 type Status struct {
 	Running        bool                            `json:"running"`
 	Modules        []ModuleStatus                  `json:"modules"`
 	DroneCount     int                             `json:"droneCount"`
+	DroneGroups    []DroneGroup                    `json:"droneGroups,omitempty"`
 	DirectedStrike *modules.DirectedStrikeSnapshot `json:"directedStrike,omitempty"`
 	Relay16        *modules.Relay16Snapshot        `json:"relay16,omitempty"`
 	PrecisionDF    *modules.PrecisionDFSnapshot    `json:"precisionDF,omitempty"`
+}
+
+type droneSource struct {
+	module    string
+	deviceIDs []int
+	generator mocks.DroneGenerator
 }
 
 // Engine 统一管理所有模拟模块的生命周期
@@ -49,8 +62,7 @@ type Engine struct {
 	relay16        *modules.Relay16Module
 	precisionDF    *modules.PrecisionDFModule
 
-	analysisMock   mocks.MockDataGenerator
-	detectionMocks []mocks.MockDataGenerator
+	droneSources   []droneSource
 	jointDirection *mocks.JointDirectionState
 }
 
@@ -69,8 +81,7 @@ func (e *Engine) Start(cfg *config.Config) error {
 
 	config.NormalizeConfig(cfg)
 	config.SetGlobalConfig(cfg)
-	e.analysisMock = nil
-	e.detectionMocks = nil
+	e.droneSources = nil
 	e.analysis = nil
 	e.fpv = nil
 	e.detections = nil
@@ -89,8 +100,9 @@ func (e *Engine) Start(cfg *config.Config) error {
 			return err
 		}
 		log.Printf("[Engine] 创建解析模块，设备ID=%v", deviceIDs)
-		e.analysisMock = mocks.NewMockDataGenerator(cfg.Analysis.DroneCount)
-		e.analysis = modules.NewAnalysisModule(deviceIDs, e.analysisMock)
+		generator := mocks.NewMockDataGenerator(cfg.Analysis.DroneCount)
+		e.droneSources = append(e.droneSources, droneSource{module: "analysis", deviceIDs: deviceIDs, generator: generator})
+		e.analysis = modules.NewAnalysisModule(deviceIDs, generator)
 	} else {
 		log.Printf("[Engine] 解析模块未启用")
 	}
@@ -102,20 +114,21 @@ func (e *Engine) Start(cfg *config.Config) error {
 			continue
 		}
 		log.Printf("[Engine] 创建侦测模块[%d]，设备ID=%d host=%s port=%d", i, detectionCfg.DeviceID, detectionCfg.Host, detectionCfg.Port)
-		detectionMock := mocks.NewMockDataGenerator(detectionCfg.DroneCount)
+		generator := mocks.NewDetectionDataGenerator(detectionCfg.DroneCount)
+		module := "detection"
 		if cfg.JointDirection.Enabled {
-			detectionMock = mocks.NewJointDirectionGenerator(detectionMock, e.jointDirection, i, startedAt)
+			generator = mocks.NewJointDirectionGenerator(generator, e.jointDirection, i, startedAt)
+			module = "joint_direction"
 		}
-		e.detectionMocks = append(e.detectionMocks, detectionMock)
-		e.detections = append(e.detections, modules.NewDetectionUDPModule(detectionCfg, detectionMock))
+		e.droneSources = append(e.droneSources, droneSource{module: module, deviceIDs: []int{detectionCfg.DeviceID}, generator: generator})
+		e.detections = append(e.detections, modules.NewDetectionUDPModule(detectionCfg, generator))
 	}
 	if cfg.FPV.Enabled {
 		log.Printf("[Engine] 创建FPV模块，设备ID=%d", cfg.FPV.DeviceID)
-		fpvMock := e.analysisMock
-		if fpvMock == nil && len(e.detectionMocks) > 0 {
-			fpvMock = e.detectionMocks[0]
-		}
-		if fpvMock == nil {
+		var fpvMock mocks.MockDataGenerator
+		if len(e.droneSources) > 0 {
+			fpvMock = e.droneSources[0].generator
+		} else {
 			fpvMock = mocks.NewMockDataGenerator(0)
 		}
 		e.fpv = modules.NewFPVModule(cfg.FPV.DeviceID, fpvMock)
@@ -203,6 +216,7 @@ func (e *Engine) Start(cfg *config.Config) error {
 	}
 
 	if cfg.RandomDroneRefreshInterval > 0 {
+		sources := e.droneSources
 		e.wg.Add(1)
 		go func() {
 			defer e.wg.Done()
@@ -211,11 +225,8 @@ func (e *Engine) Start(cfg *config.Config) error {
 			for {
 				select {
 				case <-ticker.C:
-					if e.analysisMock != nil {
-						e.analysisMock.RefreshRandomDrones()
-					}
-					for _, detectionMock := range e.detectionMocks {
-						detectionMock.RefreshRandomDrones()
+					for _, source := range sources {
+						source.generator.RefreshRandomDrones()
 					}
 				case <-ctx.Done():
 					return
@@ -323,6 +334,38 @@ func (e *Engine) Stop() {
 	log.Printf("[Engine] 所有模块已停止")
 }
 
+// SetDroneHeading changes one live simulated target, returning it to automatic flight when manual is false.
+func (e *Engine) SetDroneHeading(id string, heading float64, manual bool) error {
+	return e.SetDroneFlight(id, heading, nil, manual)
+}
+
+// SetDroneFlight controls the heading and optional fixed speed of one live simulated target.
+func (e *Engine) SetDroneFlight(id string, heading float64, speed *float64, manual bool) error {
+	return e.controlDrone(func(generator mocks.DroneGenerator) (bool, error) {
+		return generator.SetDroneFlight(id, heading, speed, manual)
+	})
+}
+
+func (e *Engine) SetDroneReporting(id string, mode string, frequency int) error {
+	return e.controlDrone(func(generator mocks.DroneGenerator) (bool, error) {
+		return generator.SetDroneReporting(id, mode, frequency)
+	})
+}
+
+func (e *Engine) controlDrone(apply func(mocks.DroneGenerator) (bool, error)) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.running {
+		return fmt.Errorf("请先启动模拟器")
+	}
+	for _, source := range e.droneSources {
+		if found, err := apply(source.generator); found {
+			return err
+		}
+	}
+	return fmt.Errorf("模拟目标已不存在，请重新选择")
+}
+
 // IsRunning 返回引擎是否运行中
 func (e *Engine) IsRunning() bool {
 	e.mu.Lock()
@@ -341,8 +384,7 @@ func (e *Engine) GetStatus() Status {
 	directedStrike := e.directedStrike
 	relay16 := e.relay16
 	precisionDF := e.precisionDF
-	analysisMock := e.analysisMock
-	detectionMocks := append([]mocks.MockDataGenerator(nil), e.detectionMocks...)
+	droneSources := e.droneSources
 	e.mu.Unlock()
 
 	if !running {
@@ -361,11 +403,13 @@ func (e *Engine) GetStatus() Status {
 	}
 
 	droneCount := 0
-	if analysisMock != nil {
-		droneCount += analysisMock.TotalDroneCount()
-	}
-	for _, detectionMock := range detectionMocks {
-		droneCount += detectionMock.TotalDroneCount()
+	groups := make([]DroneGroup, 0, len(droneSources))
+	for _, source := range droneSources {
+		droneCount += source.generator.TotalDroneCount()
+		drones := source.generator.DroneSnapshots(source.deviceIDs[0])
+		if len(drones) > 0 {
+			groups = append(groups, DroneGroup{Module: source.module, DeviceIDs: append([]int(nil), source.deviceIDs...), Drones: drones})
+		}
 	}
 
 	analysisCount := 0
@@ -434,6 +478,7 @@ func (e *Engine) GetStatus() Status {
 	return Status{
 		Running:        true,
 		DroneCount:     droneCount,
+		DroneGroups:    groups,
 		DirectedStrike: directedStrikeSnapshot,
 		Relay16:        relay16Snapshot,
 		PrecisionDF:    precisionDFSnapshot,

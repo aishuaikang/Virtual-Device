@@ -355,7 +355,8 @@
 }
 .config-panel,
 .target-config,
-.telemetry {
+.telemetry,
+.drone-panel {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
@@ -560,6 +561,126 @@
 .joint-table tr.is-disabled {
   color: var(--faint);
   background: var(--canvas);
+}
+.drone-empty {
+  padding: 16px;
+  color: var(--muted);
+}
+.drone-table-scroll {
+  overflow: auto;
+  border-radius: inherit;
+}
+.drone-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: start;
+  font-size: 12px;
+}
+.drone-table th,
+.drone-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  white-space: nowrap;
+}
+.drone-table thead th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--canvas);
+}
+.drone-table tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+}
+.drone-table tbody th {
+  background: var(--surface);
+}
+.drone-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.drone-table code,
+.drone-table small {
+  display: block;
+  line-height: 1.6;
+}
+.drone-table small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.drone-heading-cell,
+.drone-speed-label,
+.drone-control-actions,
+.drone-report-summary,
+.drone-control-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.drone-control {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+.drone-control .metrics {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin: 0;
+  padding: 0;
+}
+.drone-control .metrics dd {
+  font-size: 14px;
+}
+.drone-speed-label {
+  justify-content: space-between;
+}
+.drone-speed-label strong {
+  color: var(--text);
+  font-family: var(--mono);
+}
+.drone-control input[type="range"] {
+  width: 100%;
+  margin: 0;
+}
+.drone-control-directions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    ". north ."
+    "west hover east"
+    ". south .";
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.drone-control-directions .ant-btn {
+  min-height: 36px;
+  height: auto;
+  padding-inline: 6px;
+  white-space: normal;
+}
+.drone-control-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.drone-reporting {
+  border-top: 1px solid var(--line);
+}
+.drone-report-summary {
+  justify-content: space-between;
+}
+.drone-report-summary span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.drone-report-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 .joint-result {
   font-variant-numeric: tabular-nums;
