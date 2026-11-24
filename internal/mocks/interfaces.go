@@ -2,6 +2,7 @@ package mocks
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"virtual-device-ui/internal/config"
@@ -231,12 +232,24 @@ func (d *DroneInfo) advanceFlight(faker *gofakeit.Faker, cfg *config.Config, now
 	d.PilotGPS = pilotGPS
 }
 
-func (d *DroneInfo) sample(faker *gofakeit.Faker) *DroneInfo {
+func (d *DroneInfo) rssiAt(receiver GPS) float64 {
+	const distanceScaleMeters = 1000
+	distance := utils.CalculateDistance(
+		receiver.Lat,
+		receiver.Lng,
+		d.DroneGPS.Lat,
+		d.DroneGPS.Lng,
+	)
+	// 基础 RSSI 是位于接收设备坐标时的读数。
+	return float64(d.RSSI) - 20*math.Log10(1+distance/distanceScaleMeters)
+}
+
+func (d *DroneInfo) sample(faker *gofakeit.Faker, receiver GPS) *DroneInfo {
 	return &DroneInfo{
 		Serial:         d.Serial,
 		Model:          d.Model,
 		Freq:           faker.Float64Range(d.Freq-10.0, d.Freq+10.0),
-		RSSI:           faker.IntRange(d.RSSI-10, d.RSSI+10),
+		RSSI:           int(math.Round(d.rssiAt(receiver))),
 		DroneGPS:       d.DroneGPS,
 		PilotGPS:       d.PilotGPS,
 		Direction:      d.Direction,

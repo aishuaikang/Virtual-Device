@@ -98,11 +98,15 @@ func (m *mockDataGenerator) sampleForDrone(index int, drone *DroneInfo) droneSam
 	if !drone.lastSample.at.IsZero() {
 		return drone.lastSample
 	}
+	rssi := drone.rssiAt(m.deviceGPS)
 	if m.detection {
-		return detectionDroneSample(drone, float64(drone.RSSI))
+		return detectionDroneSample(drone, rssi)
 	}
 
-	sample := droneSample{serial: drone.Serial, model: drone.Model, freq: drone.Freq, rssi: float64(drone.RSSI), positioned: true, position: drone.DroneGPS}
+	sample := droneSample{
+		serial: drone.Serial, model: drone.Model, freq: drone.Freq,
+		rssi: math.Round(rssi), positioned: true, position: drone.DroneGPS,
+	}
 	switch {
 	case m.droneDidList[index] != "" && m.isEncryptedModel(drone.Model):
 		sample.serial, sample.signalID, sample.protocol, sample.positioned = "", drone.EncryptedID, "Encrypted DID", false

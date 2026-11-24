@@ -368,6 +368,68 @@ func TestAnalysisDroneSnapshotUsesRIDReportIdentity(t *testing.T) {
 	}
 }
 
+func TestDroneRSSIFollowsDistanceToReceiver(t *testing.T) {
+	const baseRSSI = -60
+	originalCfg := config.GetConfig()
+	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
+	cfg := config.DefaultConfig()
+	cfg.Analysis.EmptyPacketProbability = 0
+	cfg.Analysis.O3PlusO4DataFile = nil
+	config.SetGlobalConfig(cfg)
+
+	center := cfg.CenterPoint
+	near := config.GPS{Lat: center.Lat + 0.002, Lng: center.Lng}
+	far := config.GPS{Lat: center.Lat + 0.02, Lng: center.Lng}
+	for _, tt := range []struct {
+		name, protocol, model string
+		detection             bool
+	}{
+		{name: "detection", protocol: "RID", model: "Air 2S", detection: true},
+		{name: "RID", protocol: "RID", model: "Air 2S"},
+		{name: "DID", protocol: "DID", model: "Air 2S"},
+		{name: "encrypted DID", protocol: "DID", model: "Mini 3 Pro"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg.PredefinedDrones = []config.PredefinedDrone{{
+				Serial: "TEST00000001", Model: tt.model, Type: tt.protocol,
+				Freq: 2437, RSSI: baseRSSI, DroneGPS: far,
+			}}
+			g := newMockDataGenerator(1, tt.detection)
+			g.faker = gofakeit.New(1)
+			g.now = func() time.Time { return time.Unix(100, 0) }
+			initial := g.DroneSnapshots(2000)[0].RSSI
+			sampleAt := func(position config.GPS) float64 {
+				t.Helper()
+				g.droneList[0].DroneGPS = GPS{Lat: position.Lat, Lng: position.Lng}
+				var packet fmt.Stringer
+				precision := 0
+				if tt.detection {
+					packet = g.GenerateDetectionData(2000, nil)
+					precision = 1
+				} else {
+					packet = g.GenerateAnalysisData(2000)
+				}
+				rssi := g.DroneSnapshots(2000)[0].RSSI
+				wire := packet.String()
+				want := fmt.Sprintf("rssi=%.*f,", precision, rssi)
+				if i := strings.LastIndex(wire, "rssi="); i < 0 || !strings.HasPrefix(wire[i:], want) {
+					t.Fatalf("report does not match list RSSI %s: %s", want, wire)
+				}
+				return rssi
+			}
+
+			farRSSI, nearRSSI, centerRSSI := sampleAt(far), sampleAt(near), sampleAt(center)
+			if !(farRSSI < nearRSSI && nearRSSI < centerRSSI) || centerRSSI != baseRSSI {
+				t.Fatalf("want signal to rise to %d dBm at receiver, got far=%g near=%g center=%g",
+					baseRSSI, farRSSI, nearRSSI, centerRSSI)
+			}
+			if again := sampleAt(far); initial != farRSSI || again != farRSSI {
+				t.Fatalf("same position has different RSSI: initial=%g first=%g again=%g", initial, farRSSI, again)
+			}
+		})
+	}
+}
+
 func TestGenerateDetectionDataSimulatesDirectionInternally(t *testing.T) {
 	originalCfg := config.GetConfig()
 	defer config.SetGlobalConfig(originalCfg)
@@ -405,6 +467,36 @@ func TestGenerateDetectionDataSimulatesDirectionInternally(t *testing.T) {
 
 	if first == second {
 		t.Fatalf("expected direction samples to vary across GPIO/RSSI values, got identical samples %q", first)
+	}
+}
+
+func TestDetectionRSSIUsesHeartbeatPosition(t *testing.T) {
+	originalCfg := config.GetConfig()
+	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
+	cfg := config.DefaultConfig()
+	cfg.PredefinedDrones = []config.PredefinedDrone{{
+		Serial: "TEST00000001", Model: "Air 2S", Type: "RID", Freq: 2437, RSSI: -60,
+	}}
+	config.SetGlobalConfig(cfg)
+	g := newMockDataGenerator(1, true)
+	g.faker = gofakeit.New(1)
+
+	heartbeat := g.GenerateDirectionHeartbeatData(2000).(*DirectionHeart)
+	drone := g.droneList[0]
+	drone.DroneGPS = GPS{Lat: heartbeat.Latitude, Lng: heartbeat.Longitude}
+	if packet := g.GenerateDetectionData(2000, nil).(*SpectrumData); packet.RSSI != -60 {
+		t.Fatalf("RSSI at the reported receiver position = %g, want -60", packet.RSSI)
+	}
+
+	command := &utils.DetectionCommand{Action: utils.ActionStart, Freq: 2437, Switch: 1}
+	near := g.GenerateDetectionData(2000, command).(*SpectrumData)
+	drone.DroneGPS.Lat += 0.02
+	for range 7 {
+		g.GenerateDetectionData(2000, command)
+	}
+	far := g.GenerateDetectionData(2000, command).(*SpectrumData)
+	if near.RSSI <= far.RSSI {
+		t.Fatalf("same antenna should report stronger signal near the receiver: near=%g far=%g", near.RSSI, far.RSSI)
 	}
 }
 

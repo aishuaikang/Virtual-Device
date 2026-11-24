@@ -703,7 +703,7 @@ func (m *mockDataGenerator) generateDID(deviceID int, droneInfo *DroneInfo) *Did
 	return &Did{
 		Num:       m.faker.IntRange(1, 100),
 		Device:    deviceID,
-		DroneInfo: droneInfo.sample(m.faker),
+		DroneInfo: droneInfo.sample(m.faker, m.deviceGPS),
 		UUID:      m.faker.UUID(),
 		HomeGPS:   homeGPS,
 		Height:    m.generateHeight(),
@@ -965,9 +965,8 @@ func (m *mockDataGenerator) generateEncryptedDID(deviceID int, droneInfo *DroneI
 	// 确定型号名称（从产品型号推断）
 	modelName := "Mavic_O4"
 
-	// Freq 和 RSSI 做小幅度随机波动，模拟真实信号变化
+	// 频率做小幅度随机波动。
 	freq := droneInfo.Freq + m.faker.Float64Range(-10.0, 10.0)
-	rssi := droneInfo.RSSI + m.faker.IntRange(-10, 10)
 
 	return &EncryptedDID{
 		Num:         m.faker.IntRange(1, 100),
@@ -975,7 +974,7 @@ func (m *mockDataGenerator) generateEncryptedDID(deviceID int, droneInfo *DroneI
 		EncryptedID: encryptedID,
 		Model:       modelName,
 		Freq:        freq,
-		RSSI:        rssi,
+		RSSI:        int(math.Round(droneInfo.rssiAt(m.deviceGPS))),
 		ByteData:    strings.Join(byteData, ","),
 	}
 }
@@ -1003,7 +1002,7 @@ func (m *mockDataGenerator) generateRID(droneInfo *DroneInfo) *RID {
 	// 生成SSID（RID前缀+序列号）
 	// ssid := fmt.Sprintf("RID-%s", serial)
 
-	newDroneInfo := droneInfo.sample(m.faker)
+	newDroneInfo := droneInfo.sample(m.faker, m.deviceGPS)
 
 	newDroneInfo.Serial = m.ridSerial(newDroneInfo)
 
@@ -1102,7 +1101,7 @@ func (m *mockDataGenerator) generateDroneDetectionData(deviceID int, droneInfo *
 		Device:      deviceID,
 		Model:       droneInfo.DetectionModel, // 使用无人机固定的侦测型号
 		Freq:        droneInfo.Freq,           // 使用无人机固定的频率
-		RSSI:        float64(m.faker.IntRange(droneInfo.RSSI-10, droneInfo.RSSI+10)) + m.faker.Float64Range(-0.9, 0.9),
+		RSSI:        droneInfo.rssiAt(m.deviceGPS),
 		ExtraFields: m.generateSpectrumExtraFields(droneInfo),
 	}
 	droneInfo.lastSample = detectionDroneSample(droneInfo, packet.RSSI)
@@ -1213,6 +1212,9 @@ func (m *mockDataGenerator) realisticSpectrumPower(startFreqKHz int, pointIndex 
 }
 
 func (m *mockDataGenerator) generateDirectionDetectionData(command *utils.DetectionCommand, deviceID int) fmt.Stringer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	droneInfo := m.findDirectionDrone(float64(command.Freq))
 	if droneInfo == nil {
 		return &SpectrumData{
@@ -1223,7 +1225,8 @@ func (m *mockDataGenerator) generateDirectionDetectionData(command *utils.Detect
 		}
 	}
 
-	seq := m.nextDirectionSeq()
+	m.directionSeq++
+	seq := m.directionSeq
 	gpio := seq % 8
 
 	return &SpectrumData{
@@ -1252,18 +1255,8 @@ func (m *mockDataGenerator) generateDirectionDetectionData(command *utils.Detect
 	}
 }
 
-func (m *mockDataGenerator) nextDirectionSeq() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.directionSeq++
-	return m.directionSeq
-}
-
+// findDirectionDrone requires the caller to hold m.mu.
 func (m *mockDataGenerator) findDirectionDrone(freq float64) *DroneInfo {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	if len(m.droneList) == 0 {
 		return nil
 	}
@@ -1279,8 +1272,7 @@ func (m *mockDataGenerator) findDirectionDrone(freq float64) *DroneInfo {
 			diff = math.Min(diff, math.Abs(drone.Freq+6200-freq))
 		}
 		if diff < bestDiff {
-			copied := *drone
-			best = &copied
+			best = drone
 			bestDiff = diff
 		}
 	}
@@ -1296,7 +1288,7 @@ func (m *mockDataGenerator) directionRSSI(droneInfo *DroneInfo, gpio int) float6
 		diff = 360 - diff
 	}
 
-	return float64(droneInfo.RSSI) + 8 - (diff/45)*4 + m.faker.Float64Range(-0.8, 0.8)
+	return droneInfo.rssiAt(m.deviceGPS) + 8 - (diff/45)*4
 }
 
 func (m *mockDataGenerator) generateSpectrumExtraFields(droneInfo *DroneInfo) []SpectrumExtraField {
@@ -1357,6 +1349,9 @@ func (m *mockDataGenerator) GenerateDeviceID() int {
 
 // GenerateDirectionHeartbeatData 生成方向心跳数据
 func (m *mockDataGenerator) GenerateDirectionHeartbeatData(deviceID int) fmt.Stringer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	num := m.faker.IntRange(1, 1000)
 
 	// 计算位移
