@@ -15,9 +15,9 @@ import (
 	"virtual-device-ui/internal/config"
 )
 
-func startRelay16(t *testing.T, delay int) (*Relay16Module, <-chan struct{}) {
+func startDirectionalNarrowbandDefense(t *testing.T, delay int) (*DirectionalNarrowbandDefenseModule, <-chan struct{}) {
 	t.Helper()
-	module, err := NewRelay16Module(config.Relay16Config{Host: "127.0.0.1", ResponseDelayMS: delay})
+	module, err := NewDirectionalNarrowbandDefenseModule(config.DirectionalNarrowbandDefenseConfig{Host: "127.0.0.1", ResponseDelayMS: delay})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,13 +28,13 @@ func startRelay16(t *testing.T, delay int) (*Relay16Module, <-chan struct{}) {
 		select {
 		case <-done:
 		case <-time.After(2 * time.Second):
-			t.Error("relay simulator did not stop")
+			t.Error("directional narrowband defense simulator did not stop")
 		}
 	})
 	return module, done
 }
 
-func relay16Request(transaction uint16, pdu []byte) []byte {
+func directionalNarrowbandDefenseRequest(transaction uint16, pdu []byte) []byte {
 	request := make([]byte, 7+len(pdu))
 	binary.BigEndian.PutUint16(request, transaction)
 	binary.BigEndian.PutUint16(request[4:], uint16(1+len(pdu)))
@@ -43,9 +43,9 @@ func relay16Request(transaction uint16, pdu []byte) []byte {
 	return request
 }
 
-func readRelay16Reply(t *testing.T, connection net.Conn, transaction uint16, pdu []byte) {
+func readDirectionalNarrowbandDefenseReply(t *testing.T, connection net.Conn, transaction uint16, pdu []byte) {
 	t.Helper()
-	want := relay16Request(transaction, pdu)
+	want := directionalNarrowbandDefenseRequest(transaction, pdu)
 	got := make([]byte, len(want))
 	if _, err := io.ReadFull(connection, got); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func readRelay16Reply(t *testing.T, connection net.Conn, transaction uint16, pdu
 	}
 }
 
-func dialRelay16(t *testing.T, module *Relay16Module) net.Conn {
+func dialDirectionalNarrowbandDefense(t *testing.T, module *DirectionalNarrowbandDefenseModule) net.Conn {
 	t.Helper()
 	connection, err := net.DialTimeout("tcp", module.Snapshot().ListenAddress, time.Second)
 	if err != nil {
@@ -68,41 +68,41 @@ func dialRelay16(t *testing.T, module *Relay16Module) net.Conn {
 	return connection
 }
 
-func TestRelay16TCPFragmentationPipelineAndReconnect(t *testing.T) {
+func TestDirectionalNarrowbandDefenseTCPFragmentationPipelineAndReconnect(t *testing.T) {
 	t.Parallel()
-	module, _ := startRelay16(t, 0)
-	connection := dialRelay16(t, module)
-	request := relay16Request(0x1234, []byte{15, 0, 0, 0, 16, 2, 0x49, 0x92})
+	module, _ := startDirectionalNarrowbandDefense(t, 0)
+	connection := dialDirectionalNarrowbandDefense(t, module)
+	request := directionalNarrowbandDefenseRequest(0x1234, []byte{15, 0, 0, 0, 16, 2, 0x49, 0x92})
 	for _, part := range [][]byte{request[:3], request[3:8], request[8:]} {
 		if _, err := connection.Write(part); err != nil {
 			t.Fatal(err)
 		}
 	}
-	readRelay16Reply(t, connection, 0x1234, []byte{15, 0, 0, 0, 16})
+	readDirectionalNarrowbandDefenseReply(t, connection, 0x1234, []byte{15, 0, 0, 0, 16})
 	batch := append(
-		relay16Request(2, []byte{1, 0, 0, 0, 16}),
-		relay16Request(3, []byte{15, 0, 0, 0, 15, 2, 0, 0})...,
+		directionalNarrowbandDefenseRequest(2, []byte{1, 0, 0, 0, 16}),
+		directionalNarrowbandDefenseRequest(3, []byte{15, 0, 0, 0, 15, 2, 0, 0})...,
 	)
-	batch = append(batch, relay16Request(4, []byte{1, 0, 0, 0, 16})...)
+	batch = append(batch, directionalNarrowbandDefenseRequest(4, []byte{1, 0, 0, 0, 16})...)
 	if _, err := connection.Write(batch); err != nil {
 		t.Fatal(err)
 	}
-	readRelay16Reply(t, connection, 2, []byte{1, 2, 0x49, 0x92})
-	readRelay16Reply(t, connection, 3, []byte{15, 0, 0, 0, 15})
-	readRelay16Reply(t, connection, 4, []byte{1, 2, 0, 0x80})
+	readDirectionalNarrowbandDefenseReply(t, connection, 2, []byte{1, 2, 0x49, 0x92})
+	readDirectionalNarrowbandDefenseReply(t, connection, 3, []byte{15, 0, 0, 0, 15})
+	readDirectionalNarrowbandDefenseReply(t, connection, 4, []byte{1, 2, 0, 0x80})
 	_ = connection.Close()
 
-	reconnected := dialRelay16(t, module)
-	if _, err := reconnected.Write(relay16Request(5, []byte{1, 0, 0, 0, 16})); err != nil {
+	reconnected := dialDirectionalNarrowbandDefense(t, module)
+	if _, err := reconnected.Write(directionalNarrowbandDefenseRequest(5, []byte{1, 0, 0, 0, 16})); err != nil {
 		t.Fatal(err)
 	}
-	readRelay16Reply(t, reconnected, 5, []byte{1, 2, 0, 0x80})
+	readDirectionalNarrowbandDefenseReply(t, reconnected, 5, []byte{1, 2, 0, 0x80})
 	if snapshot := module.Snapshot(); snapshot.OutputMask != 0x8000 || snapshot.ReceivedFrames != 5 {
 		t.Fatalf("unexpected board snapshot: %+v", snapshot)
 	}
 }
 
-func TestRelay16TCPRejectsInvalidHeaders(t *testing.T) {
+func TestDirectionalNarrowbandDefenseTCPRejectsInvalidHeaders(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string
@@ -114,8 +114,8 @@ func TestRelay16TCPRejectsInvalidHeaders(t *testing.T) {
 		{"oversize", []byte{0, 1, 0, 0, 0, 255, 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			module, _ := startRelay16(t, 0)
-			connection := dialRelay16(t, module)
+			module, _ := startDirectionalNarrowbandDefense(t, 0)
+			connection := dialDirectionalNarrowbandDefense(t, module)
 			if _, err := connection.Write(tc.header); err != nil {
 				t.Fatal(err)
 			}
@@ -129,22 +129,22 @@ func TestRelay16TCPRejectsInvalidHeaders(t *testing.T) {
 	}
 }
 
-func TestRelay16ConcurrentClientsPreserveIndependentCoils(t *testing.T) {
+func TestDirectionalNarrowbandDefenseConcurrentClientsPreserveIndependentCoils(t *testing.T) {
 	t.Parallel()
-	module, _ := startRelay16(t, 0)
+	module, _ := startDirectionalNarrowbandDefense(t, 0)
 	var clients sync.WaitGroup
 	for index := range 8 {
-		connection := dialRelay16(t, module)
+		connection := dialDirectionalNarrowbandDefense(t, module)
 		clients.Add(1)
 		go func() {
 			defer clients.Done()
 			defer connection.Close()
 			pdu := []byte{15, 0, byte(index), 0, 1, 1, 1}
-			if _, err := connection.Write(relay16Request(uint16(index), pdu)); err != nil {
+			if _, err := connection.Write(directionalNarrowbandDefenseRequest(uint16(index), pdu)); err != nil {
 				t.Error(err)
 				return
 			}
-			want := relay16Request(uint16(index), pdu[:5])
+			want := directionalNarrowbandDefenseRequest(uint16(index), pdu[:5])
 			got := make([]byte, len(want))
 			if _, err := io.ReadFull(connection, got); err != nil {
 				t.Error(err)
@@ -161,11 +161,11 @@ func TestRelay16ConcurrentClientsPreserveIndependentCoils(t *testing.T) {
 	}
 }
 
-func TestRelay16StopInterruptsResponseDelay(t *testing.T) {
+func TestDirectionalNarrowbandDefenseStopInterruptsResponseDelay(t *testing.T) {
 	t.Parallel()
-	module, done := startRelay16(t, 10000)
-	connection := dialRelay16(t, module)
-	if _, err := connection.Write(relay16Request(1, []byte{15, 0, 0, 0, 15, 2, 0xff, 0x7f})); err != nil {
+	module, done := startDirectionalNarrowbandDefense(t, 10000)
+	connection := dialDirectionalNarrowbandDefense(t, module)
+	if _, err := connection.Write(directionalNarrowbandDefenseRequest(1, []byte{15, 0, 0, 0, 15, 2, 0xff, 0x7f})); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)

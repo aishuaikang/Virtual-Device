@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createInstance } from "i18next";
+import { DEVICES } from "../src/devices";
 import en from "../src/i18n/en";
 import zh from "../src/i18n/zh";
 import tr from "../src/i18n/tr";
@@ -48,6 +49,16 @@ describe("simulator internationalization", () => {
       }
     });
   }
+
+  test("uses the defense module IDs for navigation and translations", () => {
+    const ids = DEVICES.map(({ id }) => id);
+    expect(Object.keys(zh.devices).sort()).toEqual([...ids].sort());
+    expect(zh.devices).toMatchObject({
+      directional_defense: "定向防御",
+      omnidirectional_defense: "全向防御",
+      directional_narrowband_defense: "定向窄带防御",
+    });
+  });
 
   test("formats English and French connection counts", async () => {
     const instance = createInstance();
@@ -108,7 +119,7 @@ describe("localized error reasons", () => {
     ["context deadline exceeded", "errors.timeout"],
     ["dial tcp: connection refused", "errors.connection"],
     ["运行中仅可修改联合测向各面的强度和上报开关，其他配置请先停止模拟器", "errors.runningConfig"],
-    ["定向窄带模拟器配置错误: 监听端口必须在1到65535之间", "errors.invalidConfig"],
+    ["定向窄带防御模拟器配置错误: 监听端口必须在1到65535之间", "errors.invalidConfig"],
   ]) {
     test(message, () => {
       expect(errorReason(new Error(message))).toBe(key);

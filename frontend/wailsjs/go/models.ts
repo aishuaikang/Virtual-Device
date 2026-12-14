@@ -76,32 +76,14 @@ export namespace config {
 	        this.quality = source["quality"];
 	    }
 	}
-	export class Relay16Config {
-	    enabled: boolean;
-	    host: string;
-	    port: number;
-	    response_delay_ms: number;
-
-	    static createFrom(source: any = {}) {
-	        return new Relay16Config(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.enabled = source["enabled"];
-	        this.host = source["host"];
-	        this.port = source["port"];
-	        this.response_delay_ms = source["response_delay_ms"];
-	    }
-	}
-	export class DirectedStrikeConfig {
+	export class DirectionalNarrowbandDefenseConfig {
 	    enabled: boolean;
 	    host: string;
 	    port: number;
 	    response_delay_ms: number;
 	
 	    static createFrom(source: any = {}) {
-	        return new DirectedStrikeConfig(source);
+	        return new DirectionalNarrowbandDefenseConfig(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -112,7 +94,25 @@ export namespace config {
 	        this.response_delay_ms = source["response_delay_ms"];
 	    }
 	}
-	export class JammingConfig {
+	export class DirectionalDefenseConfig {
+	    enabled: boolean;
+	    host: string;
+	    port: number;
+	    response_delay_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DirectionalDefenseConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.response_delay_ms = source["response_delay_ms"];
+	    }
+	}
+	export class OmnidirectionalDefenseConfig {
 	    enabled: boolean;
 	    deviceID: number;
 	    hosts: string[];
@@ -120,11 +120,11 @@ export namespace config {
 	    response_delay_ms: number;
 	    fault_mode: string;
 	    fault_channel: number;
-
+	
 	    static createFrom(source: any = {}) {
-	        return new JammingConfig(source);
+	        return new OmnidirectionalDefenseConfig(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.enabled = source["enabled"];
@@ -313,9 +313,9 @@ export namespace config {
 	    detections: DetectionConfig[];
 	    joint_direction: JointDirectionConfig;
 	    fpv: BaseConfig;
-	    jamming: JammingConfig;
-	    directed_strike: DirectedStrikeConfig;
-	    relay16: Relay16Config;
+	    omnidirectional_defense: OmnidirectionalDefenseConfig;
+	    directional_defense: DirectionalDefenseConfig;
+	    directional_narrowband_defense: DirectionalNarrowbandDefenseConfig;
 	    precision_df: PrecisionDFConfig;
 	
 	    static createFrom(source: any = {}) {
@@ -336,9 +336,9 @@ export namespace config {
 	        this.detections = this.convertValues(source["detections"], DetectionConfig);
 	        this.joint_direction = this.convertValues(source["joint_direction"], JointDirectionConfig);
 	        this.fpv = this.convertValues(source["fpv"], BaseConfig);
-	        this.jamming = this.convertValues(source["jamming"], JammingConfig);
-	        this.directed_strike = this.convertValues(source["directed_strike"], DirectedStrikeConfig);
-	        this.relay16 = this.convertValues(source["relay16"], Relay16Config);
+	        this.omnidirectional_defense = this.convertValues(source["omnidirectional_defense"], OmnidirectionalDefenseConfig);
+	        this.directional_defense = this.convertValues(source["directional_defense"], DirectionalDefenseConfig);
+	        this.directional_narrowband_defense = this.convertValues(source["directional_narrowband_defense"], DirectionalNarrowbandDefenseConfig);
 	        this.precision_df = this.convertValues(source["precision_df"], PrecisionDFConfig);
 	    }
 	
@@ -367,8 +367,8 @@ export namespace config {
 	
 	
 	
-
-
+	
+	
 
 }
 
@@ -378,18 +378,18 @@ export namespace engine {
 	    module: string;
 	    deviceIds: number[];
 	    drones: mocks.DroneSnapshot[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DroneGroup(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.module = source["module"];
 	        this.deviceIds = source["deviceIds"];
 	        this.drones = this.convertValues(source["drones"], mocks.DroneSnapshot);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -435,8 +435,8 @@ export namespace engine {
 	    modules: ModuleStatus[];
 	    droneCount: number;
 	    droneGroups?: DroneGroup[];
-	    directedStrike?: modules.DirectedStrikeSnapshot;
-	    relay16?: modules.Relay16Snapshot;
+	    directionalDefense?: modules.DirectionalDefenseSnapshot;
+	    directionalNarrowbandDefense?: modules.DirectionalNarrowbandDefenseSnapshot;
 	    precisionDF?: modules.PrecisionDFSnapshot;
 	
 	    static createFrom(source: any = {}) {
@@ -449,8 +449,8 @@ export namespace engine {
 	        this.modules = this.convertValues(source["modules"], ModuleStatus);
 	        this.droneCount = source["droneCount"];
 	        this.droneGroups = this.convertValues(source["droneGroups"], DroneGroup);
-	        this.directedStrike = this.convertValues(source["directedStrike"], modules.DirectedStrikeSnapshot);
-	        this.relay16 = this.convertValues(source["relay16"], modules.Relay16Snapshot);
+	        this.directionalDefense = this.convertValues(source["directionalDefense"], modules.DirectionalDefenseSnapshot);
+	        this.directionalNarrowbandDefense = this.convertValues(source["directionalNarrowbandDefense"], modules.DirectionalNarrowbandDefenseSnapshot);
 	        this.precisionDF = this.convertValues(source["precisionDF"], modules.PrecisionDFSnapshot);
 	    }
 	
@@ -497,7 +497,7 @@ export namespace main {
 }
 
 export namespace mocks {
-
+	
 	export class DroneSnapshot {
 	    id: string;
 	    serial?: string;
@@ -513,11 +513,11 @@ export namespace mocks {
 	    sampleAt?: string;
 	    reportMode?: string;
 	    reportHz?: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DroneSnapshot(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -535,7 +535,7 @@ export namespace mocks {
 	        this.reportMode = source["reportMode"];
 	        this.reportHz = source["reportHz"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -559,12 +559,12 @@ export namespace mocks {
 
 export namespace modules {
 	
-	export class DirectedStrikeAmpStatus {
+	export class DirectionalDefenseAmpStatus {
 	    address: string;
 	    enabled: boolean;
 	
 	    static createFrom(source: any = {}) {
-	        return new DirectedStrikeAmpStatus(source);
+	        return new DirectionalDefenseAmpStatus(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -573,14 +573,14 @@ export namespace modules {
 	        this.enabled = source["enabled"];
 	    }
 	}
-	export class DirectedStrikeFrequencyStatus {
+	export class DirectionalDefenseFrequencyStatus {
 	    address: string;
 	    startFreqMHz: number;
 	    endFreqMHz: number;
 	    lastUpdatedAt?: string;
 	
 	    static createFrom(source: any = {}) {
-	        return new DirectedStrikeFrequencyStatus(source);
+	        return new DirectionalDefenseFrequencyStatus(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -591,7 +591,7 @@ export namespace modules {
 	        this.lastUpdatedAt = source["lastUpdatedAt"];
 	    }
 	}
-	export class DirectedStrikePTZStatus {
+	export class DirectionalDefensePTZStatus {
 	    horizontalAngle: number;
 	    pitchAngle: number;
 	    action?: string;
@@ -602,7 +602,7 @@ export namespace modules {
 	    presetSaved: boolean;
 	
 	    static createFrom(source: any = {}) {
-	        return new DirectedStrikePTZStatus(source);
+	        return new DirectionalDefensePTZStatus(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -617,12 +617,12 @@ export namespace modules {
 	        this.presetSaved = source["presetSaved"];
 	    }
 	}
-	export class DirectedStrikeSourceStatus {
+	export class DirectionalDefenseSourceStatus {
 	    address: string;
 	    enabled: boolean;
 	
 	    static createFrom(source: any = {}) {
-	        return new DirectedStrikeSourceStatus(source);
+	        return new DirectionalDefenseSourceStatus(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -631,7 +631,7 @@ export namespace modules {
 	        this.enabled = source["enabled"];
 	    }
 	}
-	export class DirectedStrikeSnapshot {
+	export class DirectionalDefenseSnapshot {
 	    listening: boolean;
 	    listenAddress: string;
 	    activeConnections: number;
@@ -643,13 +643,13 @@ export namespace modules {
 	    lastCommandDetail?: string;
 	    lastActivityAt?: string;
 	    lastError?: string;
-	    signalSources: DirectedStrikeSourceStatus[];
-	    widebandConfigs: DirectedStrikeFrequencyStatus[];
-	    narrowbandAmps: DirectedStrikeAmpStatus[];
-	    ptz: DirectedStrikePTZStatus;
+	    signalSources: DirectionalDefenseSourceStatus[];
+	    widebandConfigs: DirectionalDefenseFrequencyStatus[];
+	    narrowbandAmps: DirectionalDefenseAmpStatus[];
+	    ptz: DirectionalDefensePTZStatus;
 	
 	    static createFrom(source: any = {}) {
-	        return new DirectedStrikeSnapshot(source);
+	        return new DirectionalDefenseSnapshot(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -665,10 +665,10 @@ export namespace modules {
 	        this.lastCommandDetail = source["lastCommandDetail"];
 	        this.lastActivityAt = source["lastActivityAt"];
 	        this.lastError = source["lastError"];
-	        this.signalSources = this.convertValues(source["signalSources"], DirectedStrikeSourceStatus);
-	        this.widebandConfigs = this.convertValues(source["widebandConfigs"], DirectedStrikeFrequencyStatus);
-	        this.narrowbandAmps = this.convertValues(source["narrowbandAmps"], DirectedStrikeAmpStatus);
-	        this.ptz = this.convertValues(source["ptz"], DirectedStrikePTZStatus);
+	        this.signalSources = this.convertValues(source["signalSources"], DirectionalDefenseSourceStatus);
+	        this.widebandConfigs = this.convertValues(source["widebandConfigs"], DirectionalDefenseFrequencyStatus);
+	        this.narrowbandAmps = this.convertValues(source["narrowbandAmps"], DirectionalDefenseAmpStatus);
+	        this.ptz = this.convertValues(source["ptz"], DirectionalDefensePTZStatus);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -690,6 +690,38 @@ export namespace modules {
 		}
 	}
 	
+	export class DirectionalNarrowbandDefenseSnapshot {
+	    listening: boolean;
+	    connected: boolean;
+	    listenAddress: string;
+	    activeConnections: number;
+	    clientAddresses: string[];
+	    receivedFrames: number;
+	    sentFrames: number;
+	    outputMask: number;
+	    lastCommand?: string;
+	    lastActivityAt?: string;
+	    lastError?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DirectionalNarrowbandDefenseSnapshot(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.listening = source["listening"];
+	        this.connected = source["connected"];
+	        this.listenAddress = source["listenAddress"];
+	        this.activeConnections = source["activeConnections"];
+	        this.clientAddresses = source["clientAddresses"];
+	        this.receivedFrames = source["receivedFrames"];
+	        this.sentFrames = source["sentFrames"];
+	        this.outputMask = source["outputMask"];
+	        this.lastCommand = source["lastCommand"];
+	        this.lastActivityAt = source["lastActivityAt"];
+	        this.lastError = source["lastError"];
+	    }
+	}
 	export class PrecisionDFSnapshot {
 	    listening: boolean;
 	    commandAddress: string;
@@ -727,38 +759,6 @@ export namespace modules {
 	        this.receivedCommands = source["receivedCommands"];
 	        this.sentFrames = source["sentFrames"];
 	        this.iqBytes = source["iqBytes"];
-	        this.lastCommand = source["lastCommand"];
-	        this.lastActivityAt = source["lastActivityAt"];
-	        this.lastError = source["lastError"];
-	    }
-	}
-	export class Relay16Snapshot {
-	    listening: boolean;
-	    connected: boolean;
-	    listenAddress: string;
-	    activeConnections: number;
-	    clientAddresses: string[];
-	    receivedFrames: number;
-	    sentFrames: number;
-	    outputMask: number;
-	    lastCommand?: string;
-	    lastActivityAt?: string;
-	    lastError?: string;
-
-	    static createFrom(source: any = {}) {
-	        return new Relay16Snapshot(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.listening = source["listening"];
-	        this.connected = source["connected"];
-	        this.listenAddress = source["listenAddress"];
-	        this.activeConnections = source["activeConnections"];
-	        this.clientAddresses = source["clientAddresses"];
-	        this.receivedFrames = source["receivedFrames"];
-	        this.sentFrames = source["sentFrames"];
-	        this.outputMask = source["outputMask"];
 	        this.lastCommand = source["lastCommand"];
 	        this.lastActivityAt = source["lastActivityAt"];
 	        this.lastError = source["lastError"];

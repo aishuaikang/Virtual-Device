@@ -12,8 +12,8 @@ import (
 
 func precisionDFEngineConfig() *config.Config {
 	cfg := config.DefaultConfig()
-	cfg.Analysis.Enabled, cfg.FPV.Enabled, cfg.Jamming.Enabled, cfg.DirectedStrike.Enabled = false, false, false, false
-	cfg.Relay16.Enabled = false
+	cfg.Analysis.Enabled, cfg.FPV.Enabled, cfg.OmnidirectionalDefense.Enabled, cfg.DirectionalDefense.Enabled = false, false, false, false
+	cfg.DirectionalNarrowbandDefense.Enabled = false
 	for i := range cfg.Detections {
 		cfg.Detections[i].Enabled = false
 	}
@@ -54,21 +54,21 @@ func TestEnginePrecisionDFStatusAndStop(t *testing.T) {
 	}
 }
 
-func TestEnginePrecisionDFFailureReleasesDirectedStrike(t *testing.T) {
+func TestEnginePrecisionDFFailureReleasesDirectionalDefense(t *testing.T) {
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer busy.Close()
-	directedPort, err := net.Listen("tcp", "127.0.0.1:0")
+	directionalDefensePort, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := directedPort.Addr().String()
-	port := directedPort.Addr().(*net.TCPAddr).Port
-	_ = directedPort.Close()
+	address := directionalDefensePort.Addr().String()
+	port := directionalDefensePort.Addr().(*net.TCPAddr).Port
+	_ = directionalDefensePort.Close()
 	cfg := precisionDFEngineConfig()
-	cfg.DirectedStrike.Enabled, cfg.DirectedStrike.Host, cfg.DirectedStrike.Port = true, "127.0.0.1", port
+	cfg.DirectionalDefense.Enabled, cfg.DirectionalDefense.Host, cfg.DirectionalDefense.Port = true, "127.0.0.1", port
 	cfg.PrecisionDF.DataPort = busy.Addr().(*net.TCPAddr).Port
 	e := New()
 	if err := e.Start(cfg); err == nil {
@@ -80,7 +80,7 @@ func TestEnginePrecisionDFFailureReleasesDirectedStrike(t *testing.T) {
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
-		t.Fatalf("startup failure leaked directed-strike listener: %v", err)
+		t.Fatalf("startup failure leaked directional defense listener: %v", err)
 	}
 	_ = listener.Close()
 }

@@ -17,8 +17,8 @@ import (
 	"virtual-device-ui/internal/config"
 )
 
-// Relay16Snapshot reports the simulated board's outputs, including reserved IO16.
-type Relay16Snapshot struct {
+// DirectionalNarrowbandDefenseSnapshot reports the simulated board's outputs, including reserved IO16.
+type DirectionalNarrowbandDefenseSnapshot struct {
 	Listening         bool     `json:"listening"`
 	Connected         bool     `json:"connected"`
 	ListenAddress     string   `json:"listenAddress"`
@@ -32,8 +32,8 @@ type Relay16Snapshot struct {
 	LastError         string   `json:"lastError,omitempty"`
 }
 
-// Relay16Module serves the type-12 board's Modbus TCP interface on unit 1.
-type Relay16Module struct {
+// DirectionalNarrowbandDefenseModule serves the type-12 board's Modbus TCP interface on unit 1.
+type DirectionalNarrowbandDefenseModule struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	listener      net.Listener
@@ -53,17 +53,17 @@ type Relay16Module struct {
 	lastError      string
 }
 
-func NewRelay16Module(cfg config.Relay16Config) (*Relay16Module, error) {
+func NewDirectionalNarrowbandDefenseModule(cfg config.DirectionalNarrowbandDefenseConfig) (*DirectionalNarrowbandDefenseModule, error) {
 	address := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
-		return nil, fmt.Errorf("listen for relay16 simulator on %s: %w", address, err)
+		return nil, fmt.Errorf("listen for directional narrowband defense simulator on %s: %w", address, err)
 	}
 	if cfg.Port == 0 {
 		address = listener.Addr().String()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Relay16Module{
+	return &DirectionalNarrowbandDefenseModule{
 		ctx:           ctx,
 		cancel:        cancel,
 		listener:      listener,
@@ -74,8 +74,8 @@ func NewRelay16Module(cfg config.Relay16Config) (*Relay16Module, error) {
 	}, nil
 }
 
-func (module *Relay16Module) Start() {
-	log.Printf("[定向窄带] 模拟器开始监听 address=%s unit=1", module.listenAddress)
+func (module *DirectionalNarrowbandDefenseModule) Start() {
+	log.Printf("[定向窄带防御] 模拟器开始监听 address=%s unit=1", module.listenAddress)
 	defer module.clientsWG.Wait()
 	for {
 		connection, err := module.listener.Accept()
@@ -101,7 +101,7 @@ func (module *Relay16Module) Start() {
 	}
 }
 
-func (module *Relay16Module) Stop() {
+func (module *DirectionalNarrowbandDefenseModule) Stop() {
 	module.stopOnce.Do(func() {
 		module.cancel()
 		_ = module.listener.Close()
@@ -119,7 +119,7 @@ func (module *Relay16Module) Stop() {
 	})
 }
 
-func (module *Relay16Module) handleConnection(connection net.Conn) {
+func (module *DirectionalNarrowbandDefenseModule) handleConnection(connection net.Conn) {
 	defer func() {
 		_ = connection.Close()
 		module.mu.Lock()
@@ -150,7 +150,7 @@ func (module *Relay16Module) handleConnection(connection net.Conn) {
 		module.receivedFrames++
 		module.lastActivityAt = time.Now()
 		module.mu.Unlock()
-		log.Printf("[定向窄带] RX remote=%s frame=% X % X", connection.RemoteAddr(), header, pdu)
+		log.Printf("[定向窄带防御] RX remote=%s frame=% X % X", connection.RemoteAddr(), header, pdu)
 		if module.responseDelay > 0 {
 			timer := time.NewTimer(module.responseDelay)
 			select {
@@ -172,11 +172,11 @@ func (module *Relay16Module) handleConnection(connection net.Conn) {
 		module.mu.Lock()
 		module.sentFrames++
 		module.mu.Unlock()
-		log.Printf("[定向窄带] TX remote=%s frame=% X", connection.RemoteAddr(), response)
+		log.Printf("[定向窄带防御] TX remote=%s frame=% X", connection.RemoteAddr(), response)
 	}
 }
 
-func (module *Relay16Module) handlePDU(pdu []byte) []byte {
+func (module *DirectionalNarrowbandDefenseModule) handlePDU(pdu []byte) []byte {
 	module.mu.Lock()
 	defer module.mu.Unlock()
 	module.lastActivityAt = time.Now()
@@ -187,7 +187,7 @@ func (module *Relay16Module) handlePDU(pdu []byte) []byte {
 		return []byte{pdu[0] | 0x80, code}
 	}
 	if module.ctx.Err() != nil {
-		return exception(0x04, "relay simulator has stopped")
+		return exception(0x04, "directional narrowband defense simulator has stopped")
 	}
 	if pdu[0] != 0x01 && pdu[0] != 0x0F {
 		return exception(0x01, "unsupported Modbus function")
@@ -231,14 +231,14 @@ func (module *Relay16Module) handlePDU(pdu []byte) []byte {
 	return append([]byte(nil), pdu[:5]...)
 }
 
-func (module *Relay16Module) recordError(err error) {
+func (module *DirectionalNarrowbandDefenseModule) recordError(err error) {
 	module.mu.Lock()
 	module.lastError = err.Error()
 	module.mu.Unlock()
-	log.Printf("[定向窄带] 通信错误 error=%v", err)
+	log.Printf("[定向窄带防御] 通信错误 error=%v", err)
 }
 
-func (module *Relay16Module) Snapshot() Relay16Snapshot {
+func (module *DirectionalNarrowbandDefenseModule) Snapshot() DirectionalNarrowbandDefenseSnapshot {
 	module.mu.Lock()
 	defer module.mu.Unlock()
 	clients := make([]string, 0, len(module.clients))
@@ -253,7 +253,7 @@ func (module *Relay16Module) Snapshot() Relay16Snapshot {
 	// The platform uses short-lived connections and polls once a second.
 	connected := len(clients) > 0 ||
 		(!module.lastActivityAt.IsZero() && time.Since(module.lastActivityAt) < 5*time.Second)
-	return Relay16Snapshot{
+	return DirectionalNarrowbandDefenseSnapshot{
 		Listening:         module.listening,
 		Connected:         module.listening && connected,
 		ListenAddress:     module.listenAddress,

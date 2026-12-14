@@ -23,7 +23,7 @@ interface Props {
   onError: (error: unknown) => void;
   disabled: boolean;
   liveJointDirection: boolean;
-  liveJamming: boolean;
+  liveOmnidirectionalDefense: boolean;
 }
 
 export default function ConfigEditor({
@@ -33,7 +33,7 @@ export default function ConfigEditor({
   onError,
   disabled,
   liveJointDirection,
-  liveJamming,
+  liveOmnidirectionalDefense,
 }: Props) {
   const { t } = useTranslation();
   const [localIPs, setLocalIPs] = useState<string[]>([]);
@@ -126,7 +126,7 @@ export default function ConfigEditor({
       <aside className="connection-guide" aria-label={t("connection.title")}>
         <div className="connection-guide-heading">
           <span className="connection-role">
-            {connectionRole}{device === "relay16" && " · Modbus TCP"}
+            {connectionRole}{device === "directional_narrowband_defense" && " · Modbus TCP"}
           </span>
           <strong>{t(`connection.${connectionType}Direction`)}</strong>
         </div>
@@ -453,7 +453,7 @@ export default function ConfigEditor({
         </>
       )}
 
-      {(device === "directed_strike" || device === "relay16") && (
+      {(device === "directional_defense" || device === "directional_narrowband_defense") && (
         <>
           <div className="form-grid">
             <TextField
@@ -484,13 +484,13 @@ export default function ConfigEditor({
               disabled={disabled}
             />
           </Advanced>
-          {device === "relay16" && (
-            <p className="relay16-hint">{t("config.relay16Hint")}</p>
+          {device === "directional_narrowband_defense" && (
+            <p className="defense-hint">{t("config.directionalNarrowbandDefenseHint")}</p>
           )}
         </>
       )}
 
-      {(device === "fpv" || device === "jamming") && (
+      {(device === "fpv" || device === "omnidirectional_defense") && (
         <div className="form-grid">
           <HostsField
             value={cfg[device].hosts ?? []}
@@ -509,47 +509,47 @@ export default function ConfigEditor({
             label={t("config.deviceID")}
             value={cfg[device].deviceID}
             onChange={(deviceID) => patch(device, { deviceID })}
-            min={device === "jamming" ? 1 : 0}
-            max={device === "jamming" ? 65535 : undefined}
+            min={device === "omnidirectional_defense" ? 1 : 0}
+            max={device === "omnidirectional_defense" ? 65535 : undefined}
             disabled={disabled}
           />
         </div>
       )}
-      {device === "jamming" && (
+      {device === "omnidirectional_defense" && (
         <>
           <Advanced>
-            <Field label={t("jamming.faultMode")}>
+            <Field label={t("omnidirectionalDefense.faultMode")}>
               <Select
-                aria-label={t("jamming.faultMode")}
-                value={cfg.jamming.fault_mode || "normal"}
-                onChange={(fault_mode) => patch("jamming", { fault_mode })}
-                disabled={disabled && !liveJamming}
+                aria-label={t("omnidirectionalDefense.faultMode")}
+                value={cfg.omnidirectional_defense.fault_mode || "normal"}
+                onChange={(fault_mode) => patch(device, { fault_mode })}
+                disabled={disabled && !liveOmnidirectionalDefense}
                 options={[
                   "normal", "drop_ack", "drop_status", "silent", "stuck_on",
                   "partial_status", "disconnected",
-                ].map((value) => ({ value, label: t(`jamming.${value}`) }))}
+                ].map((value) => ({ value, label: t(`omnidirectionalDefense.${value}`) }))}
               />
             </Field>
             <NumberField
               label={t("config.responseDelay")}
-              value={cfg.jamming.response_delay_ms ?? 0}
-              onChange={(response_delay_ms) => patch("jamming", { response_delay_ms })}
+              value={cfg.omnidirectional_defense.response_delay_ms ?? 0}
+              onChange={(response_delay_ms) => patch(device, { response_delay_ms })}
               min={0}
               max={10000}
-              disabled={disabled && !liveJamming}
+              disabled={disabled && !liveOmnidirectionalDefense}
             />
-            {cfg.jamming.fault_mode === "stuck_on" && (
+            {cfg.omnidirectional_defense.fault_mode === "stuck_on" && (
               <NumberField
-                label={t("jamming.faultChannel")}
-                value={cfg.jamming.fault_channel ?? 1}
-                onChange={(fault_channel) => patch("jamming", { fault_channel })}
+                label={t("omnidirectionalDefense.faultChannel")}
+                value={cfg.omnidirectional_defense.fault_channel ?? 1}
+                onChange={(fault_channel) => patch(device, { fault_channel })}
                 min={1}
                 max={10}
-                disabled={disabled && !liveJamming}
+                disabled={disabled && !liveOmnidirectionalDefense}
               />
             )}
           </Advanced>
-          <p className="relay16-hint">{t("jamming.hint")}</p>
+          <p className="defense-hint">{t("omnidirectionalDefense.hint")}</p>
         </>
       )}
     </div>

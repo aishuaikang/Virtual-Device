@@ -1,6 +1,6 @@
-# 全向模块模拟
+# 全向防御模块模拟
 
-模拟器作为 TCP client 主动连接平台，默认服务端为 `127.0.0.1:10003`。在“干扰”页设置平台地址、端口和设备 ID，再启动模拟器。
+模拟器作为 TCP client 主动连接平台，默认服务端为 `127.0.0.1:10003`。在“全向防御”页设置平台地址、端口和设备 ID，再启动模拟器。
 
 十路默认全关，正常告警字节为 `0x08`。状态由收到的命令更新，不再随机改变开关、功率或告警；关闭时功率显示为 0。频率、温度和功率显示是固定的模拟数据，不代表真实射频测量。
 
@@ -43,7 +43,7 @@
 
 ```sh
 go test -race ./... -count=1
-go test -race -tags integration ./internal/modules -run JammingTCP -count=1 -timeout=30s
+go test -race -tags integration ./internal/modules -run OmnidirectionalDefenseTCP -count=1 -timeout=30s
 go vet ./...
 cd frontend
 bun test
@@ -52,4 +52,4 @@ bun run build
 
 桌面界面已检查原布局、“更多设置”、运行中的连接字段锁定及故障选项可用。与实际部署平台的联调、真实功放和射频输出不属于这些模拟测试的验证结果。
 
-全量普通和竞态测试中，原有 `TestDetectionUDPServerReturnsAckForCommands` 存在 UDP 监听未就绪即发包的失败，报 `connection refused`；未修改的 HEAD 基线运行该用例 10 次也复现，并报告原有启动/停止竞态。本次未修改侦测模块及其测试，全向相关用例和独立 TCP 集成测试通过。
+全量普通和竞态测试中，原有 `TestDetectionUDPServerReturnsAckForCommands` 存在 UDP 监听未就绪即发包的失败，报 `connection refused`；未修改的 HEAD 基线运行该用例 10 次也复现，并报告原有启动/停止竞态。本次未修改侦测模块及其测试，全向防御相关用例和独立 TCP 集成测试通过。

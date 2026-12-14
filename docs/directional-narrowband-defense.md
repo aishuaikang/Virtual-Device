@@ -1,11 +1,11 @@
-# 定向窄带模拟
+# 定向窄带防御模拟
 
-模拟平台类型 12 的智嵌物联 16 路继电器网络接口：Modbus TCP，单元地址 1。默认配置中启用，已有场景保留原有开关；监听地址默认为 `0.0.0.0:1030`，可在“定向窄带”页面修改地址、端口和应答延迟。
+模拟平台类型 12 的智嵌物联 16 路继电器网络接口：Modbus TCP，单元地址 1。默认配置中启用，已有场景保留原有开关；监听地址默认为 `0.0.0.0:1030`，可在“定向窄带防御”页面修改地址、端口和应答延迟。
 
 ## 连接与观察
 
-1. 在模拟器中启用“定向窄带”，点击启动。
-2. 平台添加“定向窄带打击模块”（类型 12）。同机调试填 `127.0.0.1:1030`，跨机器使用模拟器所在机器的 IP；`0.0.0.0` 只用于本地监听。
+1. 在模拟器中启用“定向窄带防御”，点击启动。
+2. 平台添加“定向窄带防御模块”（类型 12）。同机调试填 `127.0.0.1:1030`，跨机器使用模拟器所在机器的 IP；`0.0.0.0` 只用于本地监听。
 3. 在平台选择各面的频段并开启，模拟器按实际收到的线圈写入更新状态。界面显示五面的 IO1–15、保留的 IO16、整板位图及收发计数。
 4. 在平台停止或等待任务到期，平台下发关闭后可观察 IO1–15 归零。计时与到期停止由平台负责。
 
@@ -34,6 +34,6 @@
 
 ```sh
 go test ./...
-go test -tags=integration -race ./internal/config ./internal/modules ./internal/engine -run 'Test(Relay16|ValidateRelay16|EngineRelay16)' -count=1
+go test -tags=integration -race ./internal/config ./internal/modules ./internal/engine -run 'Test(DirectionalNarrowbandDefense|ValidateDirectionalNarrowbandDefense|EngineDirectionalNarrowbandDefense)' -count=1
 cd frontend && bun run build
 ```

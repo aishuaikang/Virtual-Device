@@ -36,10 +36,10 @@ const DEVICE_ICONS = {
   detection: "radio",
   analysis: "analysis",
   precision_df: "compass",
-  directed_strike: "crosshair",
-  relay16: "crosshair",
+  directional_defense: "crosshair",
+  directional_narrowband_defense: "crosshair",
   fpv: "video",
-  jamming: "wave",
+  omnidirectional_defense: "wave",
 } as const;
 
 type UIError = { cause: unknown; messageKey: string };
@@ -362,8 +362,8 @@ export default function App() {
                 {t(
                   page === "detection" && cfg.joint_direction.enabled && running
                     ? "joint.runtimeEditable"
-                    : page === "jamming" && cfg.jamming.enabled && running
-                      ? "jamming.runtimeEditable"
+                    : page === "omnidirectional_defense" && cfg.omnidirectional_defense.enabled && running
+                      ? "omnidirectionalDefense.runtimeEditable"
                       : "config.readOnly",
                 )}
               </p>
@@ -414,7 +414,7 @@ export default function App() {
                     onError={showError}
                     disabled={locked}
                     liveJointDirection={running && action === null}
-                    liveJamming={running && action === null && cfg.jamming.enabled}
+                    liveOmnidirectionalDefense={running && action === null && cfg.omnidirectional_defense.enabled}
                   />
                 </section>
                 {deviceEnabled(cfg, page) && (

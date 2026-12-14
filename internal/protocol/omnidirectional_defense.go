@@ -37,7 +37,7 @@ type ModuleInfo struct {
 }
 
 // 协议包结构
-type JammingPacket struct {
+type OmnidirectionalDefensePacket struct {
 	Header uint8
 	ID     uint16
 	Length uint8
@@ -47,7 +47,7 @@ type JammingPacket struct {
 }
 
 // 序列化为字节数组（优化版本：减少内存分配和函数调用）
-func (p *JammingPacket) ToBytes() []byte {
+func (p *OmnidirectionalDefensePacket) ToBytes() []byte {
 	// 预分配准确大小：Header(1) + ID(2) + Length(1) + Cmd(1) + Data(n) + Tail(1)
 	totalLen := 6 + len(p.Data)
 	buf := make([]byte, totalLen)
@@ -67,13 +67,13 @@ func (p *JammingPacket) ToBytes() []byte {
 }
 
 // 从字节数组解析
-func ParseJammingPacket(data []byte) (*JammingPacket, error) {
+func ParseOmnidirectionalDefensePacket(data []byte) (*OmnidirectionalDefensePacket, error) {
 	// 固定头部长度: Header(1) + ID(2) + Length(1) + Cmd(1) + Tail(1) = 6
 	if len(data) < 6 {
 		return nil, fmt.Errorf("数据长度不足")
 	}
 
-	packet := &JammingPacket{}
+	packet := &OmnidirectionalDefensePacket{}
 
 	// 逐字段解析，避免因平台相关类型大小导致偏移错误
 	packet.Header = data[0]
@@ -109,14 +109,14 @@ func ParseJammingPacket(data []byte) (*JammingPacket, error) {
 	return packet, nil
 }
 
-// JammingStreamDecoder retains incomplete frames between TCP reads.
-type JammingStreamDecoder struct {
+// OmnidirectionalDefenseStreamDecoder retains incomplete frames between TCP reads.
+type OmnidirectionalDefenseStreamDecoder struct {
 	buffer []byte
 }
 
-func (d *JammingStreamDecoder) Feed(data []byte) []*JammingPacket {
+func (d *OmnidirectionalDefenseStreamDecoder) Feed(data []byte) []*OmnidirectionalDefensePacket {
 	d.buffer = append(d.buffer, data...)
-	var packets []*JammingPacket
+	var packets []*OmnidirectionalDefensePacket
 	for len(d.buffer) > 0 {
 		start := bytes.IndexByte(d.buffer, ProtocolHeader)
 		if start < 0 {
@@ -135,7 +135,7 @@ func (d *JammingStreamDecoder) Feed(data []byte) []*JammingPacket {
 		if len(d.buffer) < length {
 			break
 		}
-		packet, err := ParseJammingPacket(d.buffer[:length])
+		packet, err := ParseOmnidirectionalDefensePacket(d.buffer[:length])
 		if err != nil {
 			d.buffer = d.buffer[1:]
 			continue
@@ -149,7 +149,7 @@ func (d *JammingStreamDecoder) Feed(data []byte) []*JammingPacket {
 }
 
 // 创建查询模块信息响应包
-func CreateModuleInfoResponse(deviceID int, modules []ModuleInfo) *JammingPacket {
+func CreateModuleInfoResponse(deviceID int, modules []ModuleInfo) *OmnidirectionalDefensePacket {
 	// 预分配缓冲区大小: 每个模块11字节 (2+2+1+1+1+1+1+2)
 	buf := bytes.NewBuffer(make([]byte, 0, len(modules)*11))
 
@@ -167,7 +167,7 @@ func CreateModuleInfoResponse(deviceID int, modules []ModuleInfo) *JammingPacket
 	data := buf.Bytes()
 	length := uint8(6 + len(data)) // 固定头部长度 + 数据长度
 
-	return &JammingPacket{
+	return &OmnidirectionalDefensePacket{
 		Header: ProtocolHeader,
 		ID:     uint16(deviceID),
 		Length: length,
@@ -178,8 +178,8 @@ func CreateModuleInfoResponse(deviceID int, modules []ModuleInfo) *JammingPacket
 }
 
 // 创建设置功率响应包
-func CreateSetPowerResponse(deviceID int, result uint8) *JammingPacket {
-	return &JammingPacket{
+func CreateSetPowerResponse(deviceID int, result uint8) *OmnidirectionalDefensePacket {
+	return &OmnidirectionalDefensePacket{
 		Header: ProtocolHeader,
 		ID:     uint16(deviceID),
 		Length: 7, // 6字节固定 + 1字节结果
@@ -190,7 +190,7 @@ func CreateSetPowerResponse(deviceID int, result uint8) *JammingPacket {
 }
 
 // 创建地址列表响应包
-func CreateAddrListResponse(deviceID int, cmd uint8, addresses []uint16) *JammingPacket {
+func CreateAddrListResponse(deviceID int, cmd uint8, addresses []uint16) *OmnidirectionalDefensePacket {
 	buf := new(bytes.Buffer)
 
 	for _, addr := range addresses {
@@ -200,7 +200,7 @@ func CreateAddrListResponse(deviceID int, cmd uint8, addresses []uint16) *Jammin
 	data := buf.Bytes()
 	length := uint8(6 + len(data))
 
-	return &JammingPacket{
+	return &OmnidirectionalDefensePacket{
 		Header: ProtocolHeader,
 		ID:     uint16(deviceID),
 		Length: length,
@@ -210,7 +210,7 @@ func CreateAddrListResponse(deviceID int, cmd uint8, addresses []uint16) *Jammin
 	}
 }
 
-func (p *JammingPacket) String() string {
+func (p *OmnidirectionalDefensePacket) String() string {
 	dataHex := ""
 	if len(p.Data) > 0 {
 		// 完整显示所有数据，不截断

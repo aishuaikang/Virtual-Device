@@ -8,7 +8,7 @@ import (
 	"virtual-device-ui/internal/protocol"
 )
 
-type JammingDataGenerator struct {
+type OmnidirectionalDefenseDataGenerator struct {
 	mu           sync.RWMutex
 	deviceID     int
 	modules      []protocol.ModuleInfo
@@ -16,8 +16,8 @@ type JammingDataGenerator struct {
 	stuckChannel int // 1-based; zero disables the fault without changing channel state.
 }
 
-func NewJammingDataGenerator(deviceID int, moduleCount int) *JammingDataGenerator {
-	g := &JammingDataGenerator{
+func NewOmnidirectionalDefenseDataGenerator(deviceID int, moduleCount int) *OmnidirectionalDefenseDataGenerator {
+	g := &OmnidirectionalDefenseDataGenerator{
 		deviceID:    deviceID,
 		modules:     make([]protocol.ModuleInfo, moduleCount),
 		addressList: []uint16{1, 2, 3},
@@ -37,17 +37,17 @@ func NewJammingDataGenerator(deviceID int, moduleCount int) *JammingDataGenerato
 	return g
 }
 
-func (g *JammingDataGenerator) moduleSnapshot() []protocol.ModuleInfo {
+func (g *OmnidirectionalDefenseDataGenerator) moduleSnapshot() []protocol.ModuleInfo {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	return append([]protocol.ModuleInfo(nil), g.modules...)
 }
 
-func (g *JammingDataGenerator) GenerateModuleInfoPacket() *protocol.JammingPacket {
+func (g *OmnidirectionalDefenseDataGenerator) GenerateModuleInfoPacket() *protocol.OmnidirectionalDefensePacket {
 	return protocol.CreateModuleInfoResponse(g.deviceID, g.moduleSnapshot())
 }
 
-func (g *JammingDataGenerator) SetStuckChannel(channel int) {
+func (g *OmnidirectionalDefenseDataGenerator) SetStuckChannel(channel int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.stuckChannel = channel
@@ -62,7 +62,7 @@ func (g *JammingDataGenerator) SetStuckChannel(channel int) {
 }
 
 // Validate the entire command before changing any channel.
-func (g *JammingDataGenerator) HandleSetPowerCommand(packet *protocol.JammingPacket) *protocol.JammingPacket {
+func (g *OmnidirectionalDefenseDataGenerator) HandleSetPowerCommand(packet *protocol.OmnidirectionalDefensePacket) *protocol.OmnidirectionalDefensePacket {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if len(packet.Data) == 0 || len(packet.Data)%2 != 0 || len(packet.Data)/2 > len(g.modules) {
@@ -85,7 +85,7 @@ func (g *JammingDataGenerator) HandleSetPowerCommand(packet *protocol.JammingPac
 	return protocol.CreateSetPowerResponse(g.deviceID, 0)
 }
 
-func (g *JammingDataGenerator) HandleAddressListCommand(packet *protocol.JammingPacket) *protocol.JammingPacket {
+func (g *OmnidirectionalDefenseDataGenerator) HandleAddressListCommand(packet *protocol.OmnidirectionalDefensePacket) *protocol.OmnidirectionalDefensePacket {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	switch packet.Cmd {
@@ -110,22 +110,22 @@ func (g *JammingDataGenerator) HandleAddressListCommand(packet *protocol.Jamming
 	return nil
 }
 
-func (g *JammingDataGenerator) GenerateJammingData() fmt.Stringer {
+func (g *OmnidirectionalDefenseDataGenerator) GenerateOmnidirectionalDefenseData() fmt.Stringer {
 	modules := g.moduleSnapshot()
-	return &JammingDataString{
+	return &OmnidirectionalDefenseDataString{
 		DeviceID: g.deviceID,
 		Packet:   protocol.CreateModuleInfoResponse(g.deviceID, modules),
 		Modules:  modules,
 	}
 }
 
-type JammingDataString struct {
+type OmnidirectionalDefenseDataString struct {
 	DeviceID int
-	Packet   *protocol.JammingPacket
+	Packet   *protocol.OmnidirectionalDefensePacket
 	Modules  []protocol.ModuleInfo
 }
 
-func (j *JammingDataString) String() string {
-	return fmt.Sprintf("干扰打击设备[ID:%d] 模块数:%d 数据包:%s",
-		j.DeviceID, len(j.Modules), j.Packet.String())
+func (o *OmnidirectionalDefenseDataString) String() string {
+	return fmt.Sprintf("全向防御设备[ID:%d] 模块数:%d 数据包:%s",
+		o.DeviceID, len(o.Modules), o.Packet.String())
 }

@@ -24,10 +24,10 @@ const en = {
     detection: "Detection",
     analysis: "Analysis",
     precision_df: "Precision DF",
-    directed_strike: "Directed Strike",
-    relay16: "Directed Narrowband",
+    directional_defense: "Directional Defense",
+    directional_narrowband_defense: "Directional Narrowband Defense",
     fpv: "FPV",
-    jamming: "Jamming",
+    omnidirectional_defense: "Omnidirectional Defense",
   },
   states: {
     disabled: "Disabled",
@@ -90,7 +90,7 @@ const en = {
     saveExit: "Save & Exit",
     discardExit: "Discard & Exit",
   },
-  jamming: {
+  omnidirectionalDefense: {
     faultMode: "Fault mode",
     faultChannel: "Stuck channel (1–10)",
     normal: "Normal",
@@ -128,7 +128,7 @@ const en = {
     level: "Peak level (dBμV)",
     quality: "DF quality (0–100)",
     responseDelay: "Response delay (ms)",
-    relay16Hint: "Add a Directed Narrowband module (type 12) on the platform using the simulator IP and port. Modbus TCP, unit 1.",
+    directionalNarrowbandDefenseHint: "Add a Directional Narrowband Defense module (type 12) on the platform using the simulator IP and port. Modbus TCP, unit 1.",
     enableDevice: "Enable this device",
     enableModule: "Enable {{name}}",
     enableFirst: "Enable a module first",

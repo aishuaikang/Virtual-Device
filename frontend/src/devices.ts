@@ -4,10 +4,10 @@ export const DEVICES = [
   { id: "detection" },
   { id: "analysis" },
   { id: "precision_df" },
-  { id: "directed_strike" },
-  { id: "relay16" },
+  { id: "directional_defense" },
+  { id: "directional_narrowband_defense" },
   { id: "fpv" },
-  { id: "jamming" },
+  { id: "omnidirectional_defense" },
 ] as const;
 
 export type DeviceId = (typeof DEVICES)[number]["id"];

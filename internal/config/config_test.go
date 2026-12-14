@@ -218,35 +218,35 @@ func TestValidatePrecisionDFConfig(t *testing.T) {
 	}
 }
 
-func TestRelay16ConfigDefaultsAndRoundTrip(t *testing.T) {
+func TestDirectionalNarrowbandDefenseConfigDefaultsAndRoundTrip(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		raw  string
 	}{
 		{"legacy scene", `{}`},
-		{"null module", `{"relay16":null}`},
-		{"partial module", `{"relay16":{"enabled":false}}`},
+		{"null module", `{"directional_narrowband_defense":null}`},
+		{"partial module", `{"directional_narrowband_defense":{"enabled":false}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var cfg Config
 			if err := json.Unmarshal([]byte(tc.raw), &cfg); err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Relay16.Enabled || cfg.Relay16.Host != "0.0.0.0" || cfg.Relay16.Port != 1030 {
-				t.Fatalf("unexpected scene defaults: %+v", cfg.Relay16)
+			if cfg.DirectionalNarrowbandDefense.Enabled || cfg.DirectionalNarrowbandDefense.Host != "0.0.0.0" || cfg.DirectionalNarrowbandDefense.Port != 1030 {
+				t.Fatalf("unexpected scene defaults: %+v", cfg.DirectionalNarrowbandDefense)
 			}
 		})
 	}
 	cfg := DefaultConfig()
-	if !cfg.Relay16.Enabled {
-		t.Fatal("default config must enable the relay simulator")
+	if !cfg.DirectionalNarrowbandDefense.Enabled {
+		t.Fatal("default config must enable the directional narrowband defense simulator")
 	}
-	cfg.Relay16 = Relay16Config{Enabled: true, Host: " 127.0.0.1 ", Port: 15030, ResponseDelayMS: 50}
+	cfg.DirectionalNarrowbandDefense = DirectionalNarrowbandDefenseConfig{Enabled: true, Host: " 127.0.0.1 ", Port: 15030, ResponseDelayMS: 50}
 	if err := ValidateConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Relay16.Host != "127.0.0.1" {
-		t.Fatal("relay host was not normalized")
+	if cfg.DirectionalNarrowbandDefense.Host != "127.0.0.1" {
+		t.Fatal("directional narrowband defense host was not normalized")
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
@@ -256,28 +256,28 @@ func TestRelay16ConfigDefaultsAndRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if restored.Relay16 != cfg.Relay16 {
-		t.Fatalf("relay scene round trip changed config: %+v", restored.Relay16)
+	if restored.DirectionalNarrowbandDefense != cfg.DirectionalNarrowbandDefense {
+		t.Fatalf("directional narrowband defense scene round trip changed config: %+v", restored.DirectionalNarrowbandDefense)
 	}
 }
 
-func TestValidateRelay16Config(t *testing.T) {
+func TestValidateDirectionalNarrowbandDefenseConfig(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		mutate func(*Relay16Config)
+		mutate func(*DirectionalNarrowbandDefenseConfig)
 	}{
-		{"empty host", func(c *Relay16Config) { c.Host = " " }},
-		{"zero port", func(c *Relay16Config) { c.Port = 0 }},
-		{"high port", func(c *Relay16Config) { c.Port = 65536 }},
-		{"negative delay", func(c *Relay16Config) { c.ResponseDelayMS = -1 }},
-		{"high delay", func(c *Relay16Config) { c.ResponseDelayMS = 10001 }},
+		{"empty host", func(c *DirectionalNarrowbandDefenseConfig) { c.Host = " " }},
+		{"zero port", func(c *DirectionalNarrowbandDefenseConfig) { c.Port = 0 }},
+		{"high port", func(c *DirectionalNarrowbandDefenseConfig) { c.Port = 65536 }},
+		{"negative delay", func(c *DirectionalNarrowbandDefenseConfig) { c.ResponseDelayMS = -1 }},
+		{"high delay", func(c *DirectionalNarrowbandDefenseConfig) { c.ResponseDelayMS = 10001 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := DefaultConfig()
-			cfg.Relay16.Enabled = true
-			tc.mutate(&cfg.Relay16)
+			cfg.DirectionalNarrowbandDefense.Enabled = true
+			tc.mutate(&cfg.DirectionalNarrowbandDefense)
 			if err := ValidateConfig(cfg); err == nil {
-				t.Fatal("invalid relay config accepted")
+				t.Fatal("invalid directional narrowband defense config accepted")
 			}
 		})
 	}
@@ -311,16 +311,64 @@ func TestDefaultConfigIncludesThreeDetectionModules(t *testing.T) {
 	}
 }
 
+func TestDefenseModuleSceneKeys(t *testing.T) {
+	for _, tc := range []struct {
+		legacy, current string
+		settings        string
+	}{
+		{"directed_strike", "directional_defense", `{"enabled":true,"host":"localhost","port":21001,"response_delay_ms":5}`},
+		{"jamming", "omnidirectional_defense", `{"enabled":false,"deviceID":42,"hosts":["localhost"],"port":21002,"response_delay_ms":15,"fault_mode":"silent","fault_channel":2}`},
+		{"relay16", "directional_narrowband_defense", `{"enabled":true,"host":"localhost","port":21003,"response_delay_ms":25}`},
+	} {
+		t.Run(tc.current, func(t *testing.T) {
+			var want map[string]any
+			if err := json.Unmarshal([]byte(tc.settings), &want); err != nil {
+				t.Fatal(err)
+			}
+			for name, input := range map[string]string{
+				"legacy":       `{"` + tc.legacy + `":` + tc.settings + `}`,
+				"current":      `{"` + tc.current + `":` + tc.settings + `}`,
+				"current wins": `{"` + tc.current + `":` + tc.settings + `,"` + tc.legacy + `":{"enabled":true,"port":1}}`,
+			} {
+				t.Run(name, func(t *testing.T) {
+					var cfg Config
+					if err := json.Unmarshal([]byte(input), &cfg); err != nil {
+						t.Fatal(err)
+					}
+					data, err := json.Marshal(cfg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var saved map[string]any
+					if err := json.Unmarshal(data, &saved); err != nil {
+						t.Fatal(err)
+					}
+					if _, exists := saved[tc.legacy]; exists {
+						t.Errorf("unexpected legacy key %q in saved scene", tc.legacy)
+					}
+					if got := saved[tc.current]; !reflect.DeepEqual(got, want) {
+						t.Errorf("saved %s = %v, want %v", tc.current, got, want)
+					}
+				})
+			}
+			invalid := `{"` + tc.legacy + `":` + tc.settings + `,"` + tc.current + `":{"port":"invalid"}}`
+			if err := json.Unmarshal([]byte(invalid), &Config{}); err == nil {
+				t.Error("invalid current settings fell back to legacy settings")
+			}
+		})
+	}
+}
+
 func TestDefaultConfigEnablesAllModules(t *testing.T) {
 	cfg := DefaultConfig()
 	for name, enabled := range map[string]bool{
-		"detection":       cfg.Detection.Enabled,
-		"analysis":        cfg.Analysis.Enabled,
-		"precision_df":    cfg.PrecisionDF.Enabled,
-		"directed_strike": cfg.DirectedStrike.Enabled,
-		"relay16":         cfg.Relay16.Enabled,
-		"fpv":             cfg.FPV.Enabled,
-		"jamming":         cfg.Jamming.Enabled,
+		"detection":                      cfg.Detection.Enabled,
+		"analysis":                       cfg.Analysis.Enabled,
+		"precision_df":                   cfg.PrecisionDF.Enabled,
+		"directional_defense":            cfg.DirectionalDefense.Enabled,
+		"directional_narrowband_defense": cfg.DirectionalNarrowbandDefense.Enabled,
+		"fpv":                            cfg.FPV.Enabled,
+		"omnidirectional_defense":        cfg.OmnidirectionalDefense.Enabled,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !enabled {
@@ -335,20 +383,20 @@ func TestDefaultConfigEnablesAllModules(t *testing.T) {
 	}
 }
 
-func TestDefaultConfigEnablesDirectedStrikeSimulator(t *testing.T) {
+func TestDefaultConfigEnablesDirectionalDefenseSimulator(t *testing.T) {
 	cfg := DefaultConfig()
 
-	if !cfg.DirectedStrike.Enabled {
-		t.Fatal("expected directed strike simulator to be enabled")
+	if !cfg.DirectionalDefense.Enabled {
+		t.Fatal("expected directional defense simulator to be enabled")
 	}
-	if cfg.DirectedStrike.Host != "0.0.0.0" || cfg.DirectedStrike.Port != 19000 {
-		t.Fatalf("unexpected directed strike listen address: %#v", cfg.DirectedStrike)
+	if cfg.DirectionalDefense.Host != "0.0.0.0" || cfg.DirectionalDefense.Port != 19000 {
+		t.Fatalf("unexpected directional defense listen address: %#v", cfg.DirectionalDefense)
 	}
 }
 
 func TestSavedConfigPreservesDisabledSimulatorModules(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Relay16.Enabled, cfg.PrecisionDF.Enabled = false, false
+	cfg.DirectionalNarrowbandDefense.Enabled, cfg.PrecisionDF.Enabled = false, false
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -357,18 +405,18 @@ func TestSavedConfigPreservesDisabledSimulatorModules(t *testing.T) {
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if restored.Relay16.Enabled || restored.PrecisionDF.Enabled {
+	if restored.DirectionalNarrowbandDefense.Enabled || restored.PrecisionDF.Enabled {
 		t.Fatal("saved module switches must not be replaced by new defaults")
 	}
 }
 
-func TestValidateConfigRejectsInvalidDirectedStrikeDelay(t *testing.T) {
+func TestValidateConfigRejectsInvalidDirectionalDefenseDelay(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.DirectedStrike.ResponseDelayMS = 10001
+	cfg.DirectionalDefense.ResponseDelayMS = 10001
 
 	err := ValidateConfig(cfg)
 	if err == nil || !strings.Contains(err.Error(), "回执延迟") {
-		t.Fatalf("expected directed strike delay validation error, got %v", err)
+		t.Fatalf("expected directional defense delay validation error, got %v", err)
 	}
 }
 
@@ -383,7 +431,7 @@ func TestLegacyDetectionConfigPopulatesDetections(t *testing.T) {
 		"analysis": {"enabled": false},
 		"detection": {"enabled": true, "deviceID": 2000, "drone_count": 1, "host": "127.0.0.1", "port": 9024, "heartbeat_interval": 5},
 		"fpv": {"enabled": false},
-		"jamming": {"enabled": false}
+		"omnidirectional_defense": {"enabled": false}
 	}`
 
 	var cfg Config
@@ -400,11 +448,11 @@ func TestLegacyDetectionConfigPopulatesDetections(t *testing.T) {
 	if cfg.Detection.DeviceID != 2000 || cfg.Detections[0].DeviceID != 2000 {
 		t.Fatalf("expected detection compatibility fields to be synchronized, got detection=%#v detections=%#v", cfg.Detection, cfg.Detections)
 	}
-	if cfg.DirectedStrike.Enabled {
+	if cfg.DirectionalDefense.Enabled {
 		t.Fatal("expected a legacy config to preserve the new module as disabled")
 	}
-	if cfg.DirectedStrike.Host != "0.0.0.0" || cfg.DirectedStrike.Port != 19000 {
-		t.Fatalf("expected legacy config to receive usable directed strike defaults, got %#v", cfg.DirectedStrike)
+	if cfg.DirectionalDefense.Host != "0.0.0.0" || cfg.DirectionalDefense.Port != 19000 {
+		t.Fatalf("expected legacy config to receive usable directional defense defaults, got %#v", cfg.DirectionalDefense)
 	}
 }
 

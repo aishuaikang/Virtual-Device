@@ -26,10 +26,10 @@ const zh: Messages = {
     detection: "侦测",
     analysis: "解析",
     precision_df: "精准测向",
-    directed_strike: "定向打击",
-    relay16: "定向窄带",
+    directional_defense: "定向防御",
+    directional_narrowband_defense: "定向窄带防御",
     fpv: "FPV",
-    jamming: "干扰",
+    omnidirectional_defense: "全向防御",
   },
   states: {
     disabled: "未启用",
@@ -92,7 +92,7 @@ const zh: Messages = {
     saveExit: "保存并退出",
     discardExit: "放弃并退出",
   },
-  jamming: {
+  omnidirectionalDefense: {
     faultMode: "故障模式",
     faultChannel: "卡住的通道（1–10）",
     normal: "正常",
@@ -130,7 +130,7 @@ const zh: Messages = {
     level: "峰值电平（dBμV）",
     quality: "测向质量（0–100）",
     responseDelay: "应答延迟（ms）",
-    relay16Hint: "平台添加“定向窄带打击模块”（类型 12），地址填写模拟器 IP 和端口。Modbus TCP，单元地址 1。",
+    directionalNarrowbandDefenseHint: "平台添加“定向窄带防御模块”（类型 12），地址填写模拟器 IP 和端口。Modbus TCP，单元地址 1。",
     enableDevice: "启用此设备",
     enableModule: "启用{{name}}",
     enableFirst: "请先启用一个模块",

@@ -46,10 +46,10 @@ func TestGetStatusMarksDetectionConnectedAfterUDPCommand(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Analysis.Enabled = false
 	cfg.FPV.Enabled = false
-	cfg.Jamming.Enabled = false
-	cfg.DirectedStrike.Enabled = false
+	cfg.OmnidirectionalDefense.Enabled = false
+	cfg.DirectionalDefense.Enabled = false
 	cfg.PrecisionDF.Enabled = false
-	cfg.Relay16.Enabled = false
+	cfg.DirectionalNarrowbandDefense.Enabled = false
 	cfg.Detections = []config.DetectionConfig{
 		{
 			Enabled:           true,
@@ -115,10 +115,10 @@ func TestLiveDroneStatusMatchesControlledUDPReport(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Analysis.Enabled = false
 	cfg.FPV.Enabled = false
-	cfg.Jamming.Enabled = false
-	cfg.DirectedStrike.Enabled = false
+	cfg.OmnidirectionalDefense.Enabled = false
+	cfg.DirectionalDefense.Enabled = false
 	cfg.PrecisionDF.Enabled = false
-	cfg.Relay16.Enabled = false
+	cfg.DirectionalNarrowbandDefense.Enabled = false
 	cfg.JointDirection.Enabled = false
 	cfg.RandomDroneRefreshInterval = 0
 	cfg.MinPushSpeed, cfg.MaxPushSpeed = 200, 200

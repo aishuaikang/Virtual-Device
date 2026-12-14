@@ -43,6 +43,6 @@ cd frontend && bun run build
 
 全量 `go test -tags=integration -race ./...` 曾通过一次；最后两次复跑均在原有 `TestDetectionUDPServerReturnsAckForCommands` 失败，首条 UDP 请求返回 `connection refused`。该测试启动模块后未等待 UDP 监听就绪，存在启动时序竞争；本次未修改该检测模块及其测试。两次复跑中的精准测向用例均通过。
 
-全量 `go vet ./...` 仍被原有 `jamming_test.go` 的版本声明阻塞：模块声明 Go 1.24.3，现有测试使用 Go 1.25 的 `synctest.Test/Wait`。新代码及相关配置、引擎、协议包的定向 vet 检查通过。
+当时模块声明 Go 1.24.3，全向防御测试（现为 `omnidirectional_defense_test.go`）使用 Go 1.25 的 `synctest.Test/Wait`，因此全量 `go vet ./...` 未通过。新代码及相关配置、引擎、协议包的定向 vet 检查通过。
 
 2026-10-21 三功能操作界面调整：新增 PSCAN2 与 FFM IQ 模拟后，`go test -tags=integration -race -count=1 -run 'TestPrecisionDF' ./internal/modules ./internal/protocol ./internal/engine` 以及前端 `bun run build` 通过。全量 `go test ./...` 仍在上述侦测 UDP 测试因首条回执 `connection refused` 失败；未改动该模块。此次验证使用测试自行监听的临时端口，没有停止或重启用户正在运行的模拟器；要让运行中的旧实例支持新指令，需重新启动更新后的模拟器。

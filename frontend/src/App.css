@@ -1,8 +1,11 @@
 .simulator {
   height: 100%;
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width, 212px) minmax(0, 1fr);
   background: var(--canvas);
+}
+.simulator:lang(zh) {
+  --sidebar-width: 176px;
 }
 .simulator-main {
   display: flex;
@@ -249,6 +252,7 @@
   opacity: 0.45;
 }
 .device-copy {
+  flex: 1;
   min-width: 0;
 }
 .device-item:hover .device-select.ant-btn,
@@ -268,9 +272,8 @@
 .device-label strong {
   font-weight: 500;
   font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .device-copy > code {
   display: block;
@@ -1046,20 +1049,20 @@
   align-items: center;
   gap: 5px;
 }
-.relay16-hint,
-.relay16-summary {
+.defense-hint,
+.directional-narrowband-defense-summary {
   font-size: 11px;
   color: var(--muted);
   line-height: 1.6;
 }
-.relay16-hint {
+.defense-hint {
   margin-top: 14px;
 }
-.relay16-board {
+.directional-narrowband-defense-board {
   display: grid;
   gap: 10px;
 }
-.relay16-face {
+.directional-narrowband-defense-face {
   display: grid;
   grid-template-columns: 52px minmax(0, 1fr);
   align-items: center;
@@ -1067,27 +1070,27 @@
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
-.relay16-face h3 {
+.directional-narrowband-defense-face h3 {
   margin: 0;
 }
-.relay16-outputs {
+.directional-narrowband-defense-outputs {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
   gap: 12px;
 }
-.relay16-coil {
+.directional-narrowband-defense-coil {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: 10px;
 }
-.relay16-coil small {
+.directional-narrowband-defense-coil small {
   flex-basis: 100%;
   color: var(--muted);
   font-size: 10px;
 }
-.relay16-summary {
+.directional-narrowband-defense-summary {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -1334,9 +1337,6 @@
   }
 }
 @media (max-width: 980px) {
-  .simulator {
-    grid-template-columns: 164px minmax(0, 1fr);
-  }
   .app-brand {
     padding-inline: 10px;
   }

@@ -14,18 +14,18 @@ import (
 	"virtual-device-ui/internal/protocol"
 )
 
-func newJammingPipeTest(t *testing.T) (*jamming, *jammingClientSession, net.Conn, func()) {
+func newOmnidirectionalDefensePipeTest(t *testing.T) (*omnidirectionalDefense, *omnidirectionalDefenseClientSession, net.Conn, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	module := &jamming{
+	module := &omnidirectionalDefense{
 		deviceId:   2345,
-		title:      "test jamming",
+		title:      "test omnidirectional defense",
 		config:     &config.Config{},
-		generator:  mocks.NewJammingDataGenerator(2345, 10),
+		generator:  mocks.NewOmnidirectionalDefenseDataGenerator(2345, 10),
 		ctx:        ctx,
 		cancel:     cancel,
-		clients:    make(map[string]*jammingClientSession),
-		simulation: config.JammingConfig{FaultMode: config.JammingFaultNormal, FaultChannel: 1},
+		clients:    make(map[string]*omnidirectionalDefenseClientSession),
+		simulation: config.OmnidirectionalDefenseConfig{FaultMode: config.OmnidirectionalDefenseFaultNormal, FaultChannel: 1},
 	}
 	session, created := module.getOrCreateSession("test-server")
 	if !created {
@@ -47,7 +47,7 @@ func newJammingPipeTest(t *testing.T) (*jamming, *jammingClientSession, net.Conn
 	}
 }
 
-func startJammingPipeReceiver(module *jamming, session *jammingClientSession) <-chan struct{} {
+func startOmnidirectionalDefensePipeReceiver(module *omnidirectionalDefense, session *omnidirectionalDefenseClientSession) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		module.handleDataReception("test-server", session)
@@ -56,12 +56,12 @@ func startJammingPipeReceiver(module *jamming, session *jammingClientSession) <-
 	return done
 }
 
-func sendJammingPowerCommand(t *testing.T, server net.Conn, enabled byte) {
+func sendOmnidirectionalDefensePowerCommand(t *testing.T, server net.Conn, enabled byte) {
 	t.Helper()
 	if err := server.SetDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	request := (&protocol.JammingPacket{
+	request := (&protocol.OmnidirectionalDefensePacket{
 		Header: protocol.ProtocolHeader,
 		ID:     2345,
 		Length: 8,
@@ -76,15 +76,15 @@ func sendJammingPowerCommand(t *testing.T, server net.Conn, enabled byte) {
 	if _, err := io.ReadFull(server, response); err != nil {
 		t.Fatalf("read power response: %v", err)
 	}
-	packet, err := protocol.ParseJammingPacket(response)
+	packet, err := protocol.ParseOmnidirectionalDefensePacket(response)
 	if err != nil || packet.Cmd != protocol.CmdSetPower || packet.Data[0] != 0 {
 		t.Fatalf("unexpected power response: %x, error=%v", response, err)
 	}
 }
 
-func TestJammingIdleConnectionSurvivesUnattendedCycles(t *testing.T) {
+func TestOmnidirectionalDefenseIdleConnectionSurvivesUnattendedCycles(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, server, stop := newJammingPipeTest(t)
+		module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
 		synctest.Wait()
 
@@ -94,22 +94,22 @@ func TestJammingIdleConnectionSurvivesUnattendedCycles(t *testing.T) {
 			t.Fatalf("idle connection was removed: connected=%d", got)
 		}
 
-		done := startJammingPipeReceiver(module, session)
+		done := startOmnidirectionalDefensePipeReceiver(module, session)
 		for range 2 {
-			sendJammingPowerCommand(t, server, 1)
+			sendOmnidirectionalDefensePowerCommand(t, server, 1)
 			time.Sleep(time.Minute)
-			sendJammingPowerCommand(t, server, 0)
+			sendOmnidirectionalDefensePowerCommand(t, server, 0)
 			time.Sleep(time.Minute)
 		}
 		// Read deadlines must also allow long standby on the same connection.
 		time.Sleep(10 * time.Minute)
-		sendJammingPowerCommand(t, server, 1)
+		sendOmnidirectionalDefensePowerCommand(t, server, 1)
 		module.Stop()
 		<-done
 	})
 }
 
-func TestJammingStopInterruptsBlockedIO(t *testing.T) {
+func TestOmnidirectionalDefenseStopInterruptsBlockedIO(t *testing.T) {
 	for _, blockedWrite := range []bool{false, true} {
 		name := "read"
 		if blockedWrite {
@@ -117,11 +117,11 @@ func TestJammingStopInterruptsBlockedIO(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				module, session, server, stop := newJammingPipeTest(t)
+				module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 				defer stop()
-				done := startJammingPipeReceiver(module, session)
+				done := startOmnidirectionalDefensePipeReceiver(module, session)
 				if blockedWrite {
-					request := (&protocol.JammingPacket{
+					request := (&protocol.OmnidirectionalDefensePacket{
 						Header: protocol.ProtocolHeader, ID: 2345, Length: 8,
 						Cmd: protocol.CmdSetPower, Data: []byte{1, 0x21}, Tail: protocol.ProtocolTail,
 					}).ToBytes()
@@ -149,11 +149,11 @@ func TestJammingStopInterruptsBlockedIO(t *testing.T) {
 	}
 }
 
-func TestJammingDisconnectAllowsNewSession(t *testing.T) {
+func TestOmnidirectionalDefenseDisconnectAllowsNewSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, server, stop := newJammingPipeTest(t)
+		module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
-		done := startJammingPipeReceiver(module, session)
+		done := startOmnidirectionalDefensePipeReceiver(module, session)
 		synctest.Wait()
 		server.Close()
 		<-done
@@ -169,18 +169,18 @@ func TestJammingDisconnectAllowsNewSession(t *testing.T) {
 		if !module.attachSessionConn("test-server", replacement, client) {
 			t.Fatal("could not attach replacement connection")
 		}
-		nextDone := startJammingPipeReceiver(module, replacement)
+		nextDone := startOmnidirectionalDefensePipeReceiver(module, replacement)
 		// Late cleanup from the old receiver must not remove its replacement.
 		module.markSessionDisconnected("test-server", session)
-		sendJammingPowerCommand(t, nextServer, 1)
+		sendOmnidirectionalDefensePowerCommand(t, nextServer, 1)
 		module.Stop()
 		<-nextDone
 	})
 }
 
-func TestJammingStoppedModuleRejectsLateConnection(t *testing.T) {
+func TestOmnidirectionalDefenseStoppedModuleRejectsLateConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, _, stop := newJammingPipeTest(t)
+		module, session, _, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
 		module.Stop()
 		client, server := net.Pipe()
@@ -195,14 +195,14 @@ func TestJammingStoppedModuleRejectsLateConnection(t *testing.T) {
 	})
 }
 
-func jammingTestWire(cmd byte, data []byte) []byte {
-	return (&protocol.JammingPacket{
+func omnidirectionalDefenseTestWire(cmd byte, data []byte) []byte {
+	return (&protocol.OmnidirectionalDefensePacket{
 		Header: protocol.ProtocolHeader, ID: 2345, Length: uint8(6 + len(data)),
 		Cmd: cmd, Data: data, Tail: protocol.ProtocolTail,
 	}).ToBytes()
 }
 
-func readJammingResponse(t *testing.T, server net.Conn) *protocol.JammingPacket {
+func readOmnidirectionalDefenseResponse(t *testing.T, server net.Conn) *protocol.OmnidirectionalDefensePacket {
 	t.Helper()
 	server.SetReadDeadline(time.Now().Add(time.Second))
 	header := make([]byte, 4)
@@ -217,14 +217,14 @@ func readJammingResponse(t *testing.T, server net.Conn) *protocol.JammingPacket 
 	if _, err := io.ReadFull(server, wire[4:]); err != nil {
 		t.Fatal(err)
 	}
-	packet, err := protocol.ParseJammingPacket(wire)
+	packet, err := protocol.ParseOmnidirectionalDefensePacket(wire)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return packet
 }
 
-func assertJammingChannels(t *testing.T, packet *protocol.JammingPacket, stuckChannel int, enabled byte) {
+func assertOmnidirectionalDefenseChannels(t *testing.T, packet *protocol.OmnidirectionalDefensePacket, stuckChannel int, enabled byte) {
 	t.Helper()
 	if packet.Cmd != protocol.CmdQueryModules || len(packet.Data) != 110 {
 		t.Fatalf("expected full ten-channel status: %+v", packet)
@@ -241,38 +241,38 @@ func assertJammingChannels(t *testing.T, packet *protocol.JammingPacket, stuckCh
 	}
 }
 
-func TestJammingFragmentedCommand(t *testing.T) {
+func TestOmnidirectionalDefenseFragmentedCommand(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, server, stop := newJammingPipeTest(t)
+		module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
-		done := startJammingPipeReceiver(module, session)
-		wire := jammingTestWire(protocol.CmdSetPower, bytes.Repeat([]byte{1, 0x30}, 10))
+		done := startOmnidirectionalDefensePipeReceiver(module, session)
+		wire := omnidirectionalDefenseTestWire(protocol.CmdSetPower, bytes.Repeat([]byte{1, 0x30}, 10))
 		for _, value := range wire {
 			if _, err := server.Write([]byte{value}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if ack := readJammingResponse(t, server); ack.Cmd != 4 || ack.Data[0] != 0 {
+		if ack := readOmnidirectionalDefenseResponse(t, server); ack.Cmd != 4 || ack.Data[0] != 0 {
 			t.Fatalf("unexpected ACK: %+v", ack)
 		}
-		server.Write(jammingTestWire(protocol.CmdQueryModules, nil))
-		assertJammingChannels(t, readJammingResponse(t, server), 0, 1)
+		server.Write(omnidirectionalDefenseTestWire(protocol.CmdQueryModules, nil))
+		assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, server), 0, 1)
 		module.Stop()
 		<-done
 	})
 }
 
-func TestJammingInstantSwitchBurst(t *testing.T) {
+func TestOmnidirectionalDefenseInstantSwitchBurst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, server, stop := newJammingPipeTest(t)
+		module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
-		done := startJammingPipeReceiver(module, session)
+		done := startOmnidirectionalDefensePipeReceiver(module, session)
 		var burst []byte
 		for range 100 {
 			// No wait, ACK or query between ON and OFF: send them in the same burst.
-			burst = append(burst, jammingTestWire(4, bytes.Repeat([]byte{1, 0x30}, 10))...)
-			burst = append(burst, jammingTestWire(4, bytes.Repeat([]byte{0, 0x30}, 10))...)
-			burst = append(burst, jammingTestWire(5, nil)...)
+			burst = append(burst, omnidirectionalDefenseTestWire(4, bytes.Repeat([]byte{1, 0x30}, 10))...)
+			burst = append(burst, omnidirectionalDefenseTestWire(4, bytes.Repeat([]byte{0, 0x30}, 10))...)
+			burst = append(burst, omnidirectionalDefenseTestWire(5, nil)...)
 		}
 		written := make(chan error, 1)
 		go func() {
@@ -281,11 +281,11 @@ func TestJammingInstantSwitchBurst(t *testing.T) {
 		}()
 		for range 100 {
 			for range 2 {
-				if ack := readJammingResponse(t, server); ack.Cmd != 4 || len(ack.Data) != 1 || ack.Data[0] != 0 {
+				if ack := readOmnidirectionalDefenseResponse(t, server); ack.Cmd != 4 || len(ack.Data) != 1 || ack.Data[0] != 0 {
 					t.Fatalf("unexpected ACK: %+v", ack)
 				}
 			}
-			assertJammingChannels(t, readJammingResponse(t, server), 0, 0)
+			assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, server), 0, 0)
 		}
 		if err := <-written; err != nil {
 			t.Fatal(err)
@@ -295,22 +295,22 @@ func TestJammingInstantSwitchBurst(t *testing.T) {
 	})
 }
 
-func TestJammingDroppedResponsesPreserveExecution(t *testing.T) {
-	for _, mode := range []string{config.JammingFaultDropACK, config.JammingFaultDropStatus, config.JammingFaultSilent} {
+func TestOmnidirectionalDefenseDroppedResponsesPreserveExecution(t *testing.T) {
+	for _, mode := range []string{config.OmnidirectionalDefenseFaultDropACK, config.OmnidirectionalDefenseFaultDropStatus, config.OmnidirectionalDefenseFaultSilent} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				module, session, server, stop := newJammingPipeTest(t)
+				module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 				defer stop()
-				done := startJammingPipeReceiver(module, session)
+				done := startOmnidirectionalDefensePipeReceiver(module, session)
 				settings := module.simulation
 				settings.FaultMode = mode
 				if err := module.UpdateSimulation(settings); err != nil {
 					t.Fatal(err)
 				}
-				server.Write(jammingTestWire(4, bytes.Repeat([]byte{1, 0x30}, 10)))
-				if mode == config.JammingFaultDropStatus {
-					readJammingResponse(t, server)
-					server.Write(jammingTestWire(5, nil))
+				server.Write(omnidirectionalDefenseTestWire(4, bytes.Repeat([]byte{1, 0x30}, 10)))
+				if mode == config.OmnidirectionalDefenseFaultDropStatus {
+					readOmnidirectionalDefenseResponse(t, server)
+					server.Write(omnidirectionalDefenseTestWire(5, nil))
 				}
 				server.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
 				var data [1]byte
@@ -319,12 +319,12 @@ func TestJammingDroppedResponsesPreserveExecution(t *testing.T) {
 				} else if timeout, ok := err.(net.Error); !ok || !timeout.Timeout() {
 					t.Fatalf("expected silence on a live connection: %v", err)
 				}
-				settings.FaultMode = config.JammingFaultNormal
+				settings.FaultMode = config.OmnidirectionalDefenseFaultNormal
 				if err := module.UpdateSimulation(settings); err != nil {
 					t.Fatal(err)
 				}
-				server.Write(jammingTestWire(5, nil))
-				assertJammingChannels(t, readJammingResponse(t, server), 0, 1)
+				server.Write(omnidirectionalDefenseTestWire(5, nil))
+				assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, server), 0, 1)
 				module.Stop()
 				<-done
 			})
@@ -332,55 +332,55 @@ func TestJammingDroppedResponsesPreserveExecution(t *testing.T) {
 	}
 }
 
-func TestJammingReadbackFaults(t *testing.T) {
+func TestOmnidirectionalDefenseReadbackFaults(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, server, stop := newJammingPipeTest(t)
+		module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
-		done := startJammingPipeReceiver(module, session)
+		done := startOmnidirectionalDefensePipeReceiver(module, session)
 		settings := module.simulation
-		settings.FaultMode, settings.FaultChannel = config.JammingFaultStuckOn, 3
+		settings.FaultMode, settings.FaultChannel = config.OmnidirectionalDefenseFaultStuckOn, 3
 		if err := module.UpdateSimulation(settings); err != nil {
 			t.Fatal(err)
 		}
-		server.Write(jammingTestWire(4, bytes.Repeat([]byte{0, 0x30}, 10)))
-		if ack := readJammingResponse(t, server); ack.Data[0] != 0 {
+		server.Write(omnidirectionalDefenseTestWire(4, bytes.Repeat([]byte{0, 0x30}, 10)))
+		if ack := readOmnidirectionalDefenseResponse(t, server); ack.Data[0] != 0 {
 			t.Fatal("stuck-on fault should ACK the command before readback exposes it")
 		}
-		server.Write(jammingTestWire(5, nil))
-		assertJammingChannels(t, readJammingResponse(t, server), 3, 0)
+		server.Write(omnidirectionalDefenseTestWire(5, nil))
+		assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, server), 3, 0)
 
-		settings.FaultMode = config.JammingFaultPartialStatus
+		settings.FaultMode = config.OmnidirectionalDefenseFaultPartialStatus
 		if err := module.UpdateSimulation(settings); err != nil {
 			t.Fatal(err)
 		}
-		server.Write(jammingTestWire(5, nil))
-		if packet := readJammingResponse(t, server); packet.Length != 105 || len(packet.Data) != 99 {
+		server.Write(omnidirectionalDefenseTestWire(5, nil))
+		if packet := readOmnidirectionalDefenseResponse(t, server); packet.Length != 105 || len(packet.Data) != 99 {
 			t.Fatalf("partial status must contain nine complete channels: %+v", packet)
 		}
-		settings.FaultMode = config.JammingFaultNormal
+		settings.FaultMode = config.OmnidirectionalDefenseFaultNormal
 		if err := module.UpdateSimulation(settings); err != nil {
 			t.Fatal(err)
 		}
-		server.Write(jammingTestWire(5, nil))
-		assertJammingChannels(t, readJammingResponse(t, server), 3, 0)
-		server.Write(jammingTestWire(4, bytes.Repeat([]byte{0, 0x30}, 10)))
-		readJammingResponse(t, server)
-		server.Write(jammingTestWire(5, nil))
-		assertJammingChannels(t, readJammingResponse(t, server), 0, 0)
+		server.Write(omnidirectionalDefenseTestWire(5, nil))
+		assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, server), 3, 0)
+		server.Write(omnidirectionalDefenseTestWire(4, bytes.Repeat([]byte{0, 0x30}, 10)))
+		readOmnidirectionalDefenseResponse(t, server)
+		server.Write(omnidirectionalDefenseTestWire(5, nil))
+		assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, server), 0, 0)
 		module.Stop()
 		<-done
 	})
 }
 
-func TestJammingNetworkFaultPreservesStateUntilRecoveryOFF(t *testing.T) {
+func TestOmnidirectionalDefenseNetworkFaultPreservesStateUntilRecoveryOFF(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, server, stop := newJammingPipeTest(t)
+		module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
-		done := startJammingPipeReceiver(module, session)
-		server.Write(jammingTestWire(4, bytes.Repeat([]byte{1, 0x30}, 10)))
-		readJammingResponse(t, server)
+		done := startOmnidirectionalDefensePipeReceiver(module, session)
+		server.Write(omnidirectionalDefenseTestWire(4, bytes.Repeat([]byte{1, 0x30}, 10)))
+		readOmnidirectionalDefenseResponse(t, server)
 		settings := module.simulation
-		settings.FaultMode = config.JammingFaultDisconnected
+		settings.FaultMode = config.OmnidirectionalDefenseFaultDisconnected
 		if err := module.UpdateSimulation(settings); err != nil {
 			t.Fatal(err)
 		}
@@ -391,8 +391,8 @@ func TestJammingNetworkFaultPreservesStateUntilRecoveryOFF(t *testing.T) {
 		if _, created := module.getOrCreateSession("test-server"); created {
 			t.Fatal("network fault allowed a reconnect")
 		}
-		assertJammingChannels(t, module.generator.GenerateModuleInfoPacket(), 0, 1)
-		settings.FaultMode = config.JammingFaultNormal
+		assertOmnidirectionalDefenseChannels(t, module.generator.GenerateModuleInfoPacket(), 0, 1)
+		settings.FaultMode = config.OmnidirectionalDefenseFaultNormal
 		if err := module.UpdateSimulation(settings); err != nil {
 			t.Fatal(err)
 		}
@@ -405,30 +405,30 @@ func TestJammingNetworkFaultPreservesStateUntilRecoveryOFF(t *testing.T) {
 		if !module.attachSessionConn("test-server", replacement, client) {
 			t.Fatal("could not attach the new socket")
 		}
-		nextDone := startJammingPipeReceiver(module, replacement)
+		nextDone := startOmnidirectionalDefensePipeReceiver(module, replacement)
 		module.markSessionDisconnected("test-server", session)
-		nextServer.Write(jammingTestWire(5, nil))
-		assertJammingChannels(t, readJammingResponse(t, nextServer), 0, 1)
-		nextServer.Write(jammingTestWire(4, bytes.Repeat([]byte{0, 0x30}, 10)))
-		readJammingResponse(t, nextServer)
-		nextServer.Write(jammingTestWire(5, nil))
-		assertJammingChannels(t, readJammingResponse(t, nextServer), 0, 0)
+		nextServer.Write(omnidirectionalDefenseTestWire(5, nil))
+		assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, nextServer), 0, 1)
+		nextServer.Write(omnidirectionalDefenseTestWire(4, bytes.Repeat([]byte{0, 0x30}, 10)))
+		readOmnidirectionalDefenseResponse(t, nextServer)
+		nextServer.Write(omnidirectionalDefenseTestWire(5, nil))
+		assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, nextServer), 0, 0)
 		module.Stop()
 		<-nextDone
 	})
 }
 
-func TestJammingStopCancelsResponseDelay(t *testing.T) {
+func TestOmnidirectionalDefenseStopCancelsResponseDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, server, stop := newJammingPipeTest(t)
+		module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
 		settings := module.simulation
 		settings.ResponseDelayMS = 10000
 		if err := module.UpdateSimulation(settings); err != nil {
 			t.Fatal(err)
 		}
-		done := startJammingPipeReceiver(module, session)
-		server.Write(jammingTestWire(5, nil))
+		done := startOmnidirectionalDefensePipeReceiver(module, session)
+		server.Write(omnidirectionalDefenseTestWire(5, nil))
 		synctest.Wait()
 		before := time.Now()
 		module.Stop()
@@ -439,19 +439,19 @@ func TestJammingStopCancelsResponseDelay(t *testing.T) {
 	})
 }
 
-func TestJammingResponseDelay(t *testing.T) {
+func TestOmnidirectionalDefenseResponseDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		module, session, server, stop := newJammingPipeTest(t)
+		module, session, server, stop := newOmnidirectionalDefensePipeTest(t)
 		defer stop()
 		settings := module.simulation
 		settings.ResponseDelayMS = 500
 		if err := module.UpdateSimulation(settings); err != nil {
 			t.Fatal(err)
 		}
-		done := startJammingPipeReceiver(module, session)
+		done := startOmnidirectionalDefensePipeReceiver(module, session)
 		before := time.Now()
-		server.Write(jammingTestWire(5, nil))
-		assertJammingChannels(t, readJammingResponse(t, server), 0, 0)
+		server.Write(omnidirectionalDefenseTestWire(5, nil))
+		assertOmnidirectionalDefenseChannels(t, readOmnidirectionalDefenseResponse(t, server), 0, 0)
 		if elapsed := time.Since(before); elapsed != 500*time.Millisecond {
 			t.Fatalf("response delay = %v, want 500ms", elapsed)
 		}
@@ -460,22 +460,22 @@ func TestJammingResponseDelay(t *testing.T) {
 	})
 }
 
-func TestJammingRejectsRuntimeConnectionChanges(t *testing.T) {
+func TestOmnidirectionalDefenseRejectsRuntimeConnectionChanges(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
-		change func(*config.JammingConfig)
+		change func(*config.OmnidirectionalDefenseConfig)
 	}{
-		{"device ID", func(c *config.JammingConfig) { c.DeviceID++ }},
-		{"hosts", func(c *config.JammingConfig) { c.Hosts = []string{"other-server"} }},
-		{"port", func(c *config.JammingConfig) { c.Port++ }},
-		{"enabled", func(c *config.JammingConfig) { c.Enabled = !c.Enabled }},
-		{"invalid delay", func(c *config.JammingConfig) { c.ResponseDelayMS = -1 }},
+		{"device ID", func(c *config.OmnidirectionalDefenseConfig) { c.DeviceID++ }},
+		{"hosts", func(c *config.OmnidirectionalDefenseConfig) { c.Hosts = []string{"other-server"} }},
+		{"port", func(c *config.OmnidirectionalDefenseConfig) { c.Port++ }},
+		{"enabled", func(c *config.OmnidirectionalDefenseConfig) { c.Enabled = !c.Enabled }},
+		{"invalid delay", func(c *config.OmnidirectionalDefenseConfig) { c.ResponseDelayMS = -1 }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			module, _, _, stop := newJammingPipeTest(t)
+			module, _, _, stop := newOmnidirectionalDefensePipeTest(t)
 			defer stop()
 			settings := module.simulation
-			settings.FaultMode = config.JammingFaultDisconnected
+			settings.FaultMode = config.OmnidirectionalDefenseFaultDisconnected
 			tt.change(&settings)
 			if err := module.UpdateSimulation(settings); err == nil {
 				t.Fatal("invalid runtime edit was accepted")
@@ -487,11 +487,11 @@ func TestJammingRejectsRuntimeConnectionChanges(t *testing.T) {
 	}
 }
 
-func TestJammingRejectsUnknownCommands(t *testing.T) {
-	module, _, _, stop := newJammingPipeTest(t)
+func TestOmnidirectionalDefenseRejectsUnknownCommands(t *testing.T) {
+	module, _, _, stop := newOmnidirectionalDefensePipeTest(t)
 	defer stop()
 	for _, cmd := range []byte{0, 0xff} {
-		if response := module.handleCommand(&protocol.JammingPacket{Cmd: cmd}); response != nil {
+		if response := module.handleCommand(&protocol.OmnidirectionalDefensePacket{Cmd: cmd}); response != nil {
 			t.Fatalf("unknown command 0x%02x returned a fake ACK: %+v", cmd, response)
 		}
 	}

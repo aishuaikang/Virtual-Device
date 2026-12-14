@@ -11,10 +11,10 @@ import (
 	"virtual-device-ui/internal/protocol"
 )
 
-func TestReadDirectedStrikeFrameKeepsEmbeddedFrameEndByte(t *testing.T) {
+func TestReadDirectionalDefenseFrameKeepsEmbeddedFrameEndByte(t *testing.T) {
 	t.Parallel()
 
-	raw := protocol.BuildDirectedStrikeResponse(0x02, protocol.DirectedCmdAmpStatusQuery, protocol.DirectedResponseSuccess, []byte{
+	raw := protocol.BuildDirectionalDefenseResponse(0x02, protocol.DirectionalDefenseCmdAmpStatusQuery, protocol.DirectionalDefenseResponseSuccess, []byte{
 		0x7F, 0x01, 0x06, 0x23,
 		0x6D, 0x60,
 		0x13, 0x88,
@@ -22,21 +22,21 @@ func TestReadDirectedStrikeFrameKeepsEmbeddedFrameEndByte(t *testing.T) {
 		0x00, 0x05, 0xDB, 0x06, 0x05, 0x02, 0x00, 0x64, 0x00, 0x00,
 	})
 
-	got, err := readDirectedStrikeFrame(bufio.NewReader(bytes.NewReader(raw)))
+	got, err := readDirectionalDefenseFrame(bufio.NewReader(bytes.NewReader(raw)))
 	if err != nil {
-		t.Fatalf("readDirectedStrikeFrame returned error: %v", err)
+		t.Fatalf("readDirectionalDefenseFrame returned error: %v", err)
 	}
 	if !bytes.Equal(got, raw) {
 		t.Fatalf("read frame mismatch:\n got: % X\nwant: % X", got, raw)
 	}
 }
 
-func TestDirectedStrikeModuleRejectsConnectionAfterStop(t *testing.T) {
-	moduleValue, err := NewDirectedStrikeModule("127.0.0.1:0", 0)
+func TestDirectionalDefenseModuleRejectsConnectionAfterStop(t *testing.T) {
+	moduleValue, err := NewDirectionalDefenseModule("127.0.0.1:0", 0)
 	if err != nil {
-		t.Fatalf("NewDirectedStrikeModule returned error: %v", err)
+		t.Fatalf("NewDirectionalDefenseModule returned error: %v", err)
 	}
-	module := moduleValue.(*directedStrike)
+	module := moduleValue.(*directionalDefense)
 	module.Stop()
 
 	client, server := net.Pipe()
@@ -49,12 +49,12 @@ func TestDirectedStrikeModuleRejectsConnectionAfterStop(t *testing.T) {
 	}
 }
 
-func TestDirectedStrikeModuleProtocolFlow(t *testing.T) {
-	moduleValue, err := NewDirectedStrikeModule("127.0.0.1:0", 0)
+func TestDirectionalDefenseModuleProtocolFlow(t *testing.T) {
+	moduleValue, err := NewDirectionalDefenseModule("127.0.0.1:0", 0)
 	if err != nil {
-		t.Fatalf("NewDirectedStrikeModule returned error: %v", err)
+		t.Fatalf("NewDirectionalDefenseModule returned error: %v", err)
 	}
-	module := moduleValue.(*directedStrike)
+	module := moduleValue.(*directionalDefense)
 	done := make(chan struct{})
 	go func() {
 		module.Start()
@@ -65,13 +65,13 @@ func TestDirectedStrikeModuleProtocolFlow(t *testing.T) {
 		select {
 		case <-done:
 		case <-time.After(2 * time.Second):
-			t.Fatal("directed strike module did not stop")
+			t.Fatal("directional defense module did not stop")
 		}
 	})
 
 	connection, err := net.DialTimeout("tcp", module.Snapshot().ListenAddress, time.Second)
 	if err != nil {
-		t.Fatalf("dial directed strike module: %v", err)
+		t.Fatalf("dial directional defense module: %v", err)
 	}
 	defer connection.Close()
 	if err := connection.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
@@ -89,23 +89,23 @@ func TestDirectedStrikeModuleProtocolFlow(t *testing.T) {
 	}{
 		{
 			name:            "heartbeat",
-			command:         protocol.DirectedCmdHeartbeat,
+			command:         protocol.DirectionalDefenseCmdHeartbeat,
 			deviceAddress:   0x00,
-			responseCommand: protocol.DirectedCmdHeartbeat,
+			responseCommand: protocol.DirectionalDefenseCmdHeartbeat,
 		},
 		{
 			name:            "enable signal source",
-			command:         protocol.DirectedCmdSignalSource,
+			command:         protocol.DirectionalDefenseCmdSignalSource,
 			deviceAddress:   0xFF,
-			data:            []byte{protocol.DirectedOperationPowerLoss, 0x05, protocol.DirectedSwitchOn},
-			responseCommand: protocol.DirectedCmdSignalSource,
+			data:            []byte{protocol.DirectionalDefenseOperationPowerLoss, 0x05, protocol.DirectionalDefenseSwitchOn},
+			responseCommand: protocol.DirectionalDefenseCmdSignalSource,
 		},
 		{
 			name:            "write wideband frequency",
-			command:         protocol.DirectedCmdWriteFrequency,
+			command:         protocol.DirectionalDefenseCmdWriteFrequency,
 			deviceAddress:   0xFF,
-			data:            []byte{protocol.DirectedOperationPowerRetain, 0x05, 0x07, 0x08, 0x07, 0x08},
-			responseCommand: protocol.DirectedCmdWriteFrequency,
+			data:            []byte{protocol.DirectionalDefenseOperationPowerRetain, 0x05, 0x07, 0x08, 0x07, 0x08},
+			responseCommand: protocol.DirectionalDefenseCmdWriteFrequency,
 		},
 		{
 			name: "read default attenuation", command: 0x24, deviceAddress: 0x02,
@@ -139,8 +139,8 @@ func TestDirectedStrikeModuleProtocolFlow(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			request := protocol.BuildDirectedStrikeFrame(
-				protocol.DirectedFuncBroadcast,
+			request := protocol.BuildDirectionalDefenseFrame(
+				protocol.DirectionalDefenseFuncBroadcast,
 				test.deviceAddress,
 				test.command,
 				0x00,
@@ -149,15 +149,15 @@ func TestDirectedStrikeModuleProtocolFlow(t *testing.T) {
 			if _, err := connection.Write(request); err != nil {
 				t.Fatalf("write request: %v", err)
 			}
-			responseRaw, err := readDirectedStrikeFrame(reader)
+			responseRaw, err := readDirectionalDefenseFrame(reader)
 			if err != nil {
 				t.Fatalf("read response: %v", err)
 			}
-			response, err := protocol.ParseDirectedStrikeFrame(responseRaw)
+			response, err := protocol.ParseDirectionalDefenseFrame(responseRaw)
 			if err != nil {
 				t.Fatalf("parse response: %v", err)
 			}
-			if response.Command != test.responseCommand || response.Response != protocol.DirectedResponseSuccess {
+			if response.Command != test.responseCommand || response.Response != protocol.DirectionalDefenseResponseSuccess {
 				t.Fatalf("unexpected response: %#v", response)
 			}
 			if test.responseData != nil && (!bytes.Equal(response.Data, test.responseData) || response.DeviceAddr != test.deviceAddress) {
@@ -181,13 +181,13 @@ func TestDirectedStrikeModuleProtocolFlow(t *testing.T) {
 	}
 }
 
-func TestDirectedStrikeModuleAttenuationRejectsInvalidRequests(t *testing.T) {
-	module, err := NewDirectedStrikeModule("127.0.0.1:0", 0)
+func TestDirectionalDefenseModuleAttenuationRejectsInvalidRequests(t *testing.T) {
+	module, err := NewDirectionalDefenseModule("127.0.0.1:0", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(module.Stop)
-	device := module.(*directedStrike)
+	device := module.(*directionalDefense)
 	tests := []struct {
 		name    string
 		address byte
@@ -204,7 +204,7 @@ func TestDirectedStrikeModuleAttenuationRejectsInvalidRequests(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			responses, err := device.handleFrame(protocol.DirectedStrikeFrame{
+			responses, err := device.handleFrame(protocol.DirectionalDefenseFrame{
 				Command: 0x24, DeviceAddr: tt.address, Data: tt.data,
 			})
 			if err == nil || len(responses) != 0 {
@@ -212,26 +212,26 @@ func TestDirectedStrikeModuleAttenuationRejectsInvalidRequests(t *testing.T) {
 			}
 		})
 	}
-	for _, address := range directedStrikeSourceAddresses {
-		responses, err := device.handleFrame(protocol.DirectedStrikeFrame{
+	for _, address := range directionalDefenseSourceAddresses {
+		responses, err := device.handleFrame(protocol.DirectionalDefenseFrame{
 			Command: 0x24, DeviceAddr: address, Data: []byte{0x00, address, 0x00},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		response := parseSingleDirectedStrikeResponse(t, responses)
+		response := parseSingleDirectionalDefenseResponse(t, responses)
 		if !bytes.Equal(response.Data, []byte{0x00, 0x00}) {
 			t.Fatalf("invalid requests changed source %02X attenuation: % X", address, response.Data)
 		}
 	}
 }
 
-func TestDirectedStrikeModulePTZAndAmpResponses(t *testing.T) {
-	moduleValue, err := NewDirectedStrikeModule("127.0.0.1:0", 0)
+func TestDirectionalDefenseModulePTZAndAmpResponses(t *testing.T) {
+	moduleValue, err := NewDirectionalDefenseModule("127.0.0.1:0", 0)
 	if err != nil {
-		t.Fatalf("NewDirectedStrikeModule returned error: %v", err)
+		t.Fatalf("NewDirectionalDefenseModule returned error: %v", err)
 	}
-	module := moduleValue.(*directedStrike)
+	module := moduleValue.(*directionalDefense)
 	t.Cleanup(module.Stop)
 
 	module.mu.Lock()
@@ -241,51 +241,51 @@ func TestDirectedStrikeModulePTZAndAmpResponses(t *testing.T) {
 	module.ptz.motionUpdatedAt = time.Now()
 	module.mu.Unlock()
 
-	ampResponses, err := module.handleFrame(protocol.DirectedStrikeFrame{
+	ampResponses, err := module.handleFrame(protocol.DirectionalDefenseFrame{
 		DeviceAddr: 0x02,
-		Command:    protocol.DirectedCmdAmpStatusQuery,
+		Command:    protocol.DirectionalDefenseCmdAmpStatusQuery,
 	})
 	if err != nil {
 		t.Fatalf("handle amplifier status query: %v", err)
 	}
-	ampResponse := parseSingleDirectedStrikeResponse(t, ampResponses)
-	if len(ampResponse.Data) != 20 || ampResponse.Data[1] != protocol.DirectedSwitchOn {
+	ampResponse := parseSingleDirectionalDefenseResponse(t, ampResponses)
+	if len(ampResponse.Data) != 20 || ampResponse.Data[1] != protocol.DirectionalDefenseSwitchOn {
 		t.Fatalf("unexpected amplifier response: %#v", ampResponse)
 	}
 
-	horizontalResponses, err := module.handleFrame(protocol.DirectedStrikeFrame{
+	horizontalResponses, err := module.handleFrame(protocol.DirectionalDefenseFrame{
 		DeviceAddr: 0x01,
-		Command:    protocol.DirectedCmdPTZHorizontalQuery,
+		Command:    protocol.DirectionalDefenseCmdPTZHorizontalQuery,
 	})
 	if err != nil {
 		t.Fatalf("handle horizontal query: %v", err)
 	}
-	horizontalResponse := parseSingleDirectedStrikeResponse(t, horizontalResponses)
-	if horizontalResponse.Command != protocol.DirectedCmdPTZHorizontalResponse || len(horizontalResponse.Data) != 2 {
+	horizontalResponse := parseSingleDirectionalDefenseResponse(t, horizontalResponses)
+	if horizontalResponse.Command != protocol.DirectionalDefenseCmdPTZHorizontalResponse || len(horizontalResponse.Data) != 2 {
 		t.Fatalf("unexpected horizontal response: %#v", horizontalResponse)
 	}
 	if got := binary.BigEndian.Uint16(horizontalResponse.Data); got != 12345 {
 		t.Fatalf("unexpected horizontal angle encoding: got=%d want=12345", got)
 	}
 
-	pitchResponses, err := module.handleFrame(protocol.DirectedStrikeFrame{
+	pitchResponses, err := module.handleFrame(protocol.DirectionalDefenseFrame{
 		DeviceAddr: 0x01,
-		Command:    protocol.DirectedCmdPTZPitchQuery,
+		Command:    protocol.DirectionalDefenseCmdPTZPitchQuery,
 	})
 	if err != nil {
 		t.Fatalf("handle pitch query: %v", err)
 	}
-	pitchResponse := parseSingleDirectedStrikeResponse(t, pitchResponses)
-	if pitchResponse.Command != protocol.DirectedCmdPTZPitchResponse || len(pitchResponse.Data) != 2 {
+	pitchResponse := parseSingleDirectionalDefenseResponse(t, pitchResponses)
+	if pitchResponse.Command != protocol.DirectionalDefenseCmdPTZPitchResponse || len(pitchResponse.Data) != 2 {
 		t.Fatalf("unexpected pitch response: %#v", pitchResponse)
 	}
 	if got := binary.BigEndian.Uint16(pitchResponse.Data); got != 1230 {
 		t.Fatalf("unexpected pitch angle encoding: got=%d want=1230", got)
 	}
 
-	noResponses, err := module.handleFrame(protocol.DirectedStrikeFrame{
+	noResponses, err := module.handleFrame(protocol.DirectionalDefenseFrame{
 		DeviceAddr: 0x01,
-		Command:    protocol.DirectedCmdPTZSpeedSet,
+		Command:    protocol.DirectionalDefenseCmdPTZSpeedSet,
 		Data:       []byte{18, 20},
 	})
 	if err != nil {
@@ -295,25 +295,25 @@ func TestDirectedStrikeModulePTZAndAmpResponses(t *testing.T) {
 		t.Fatalf("PTZ speed set should not respond, got %d frames", len(noResponses))
 	}
 
-	speedResponses, err := module.handleFrame(protocol.DirectedStrikeFrame{
+	speedResponses, err := module.handleFrame(protocol.DirectionalDefenseFrame{
 		DeviceAddr: 0x01,
-		Command:    protocol.DirectedCmdPTZSpeedQuery,
+		Command:    protocol.DirectionalDefenseCmdPTZSpeedQuery,
 	})
 	if err != nil {
 		t.Fatalf("handle PTZ speed query: %v", err)
 	}
-	speedResponse := parseSingleDirectedStrikeResponse(t, speedResponses)
+	speedResponse := parseSingleDirectionalDefenseResponse(t, speedResponses)
 	if len(speedResponse.Data) != 2 || speedResponse.Data[0] != 18 || speedResponse.Data[1] != 20 {
 		t.Fatalf("unexpected PTZ speed response: %#v", speedResponse)
 	}
 }
 
-func parseSingleDirectedStrikeResponse(t *testing.T, responses [][]byte) protocol.DirectedStrikeFrame {
+func parseSingleDirectionalDefenseResponse(t *testing.T, responses [][]byte) protocol.DirectionalDefenseFrame {
 	t.Helper()
 	if len(responses) != 1 {
 		t.Fatalf("expected one response, got %d", len(responses))
 	}
-	response, err := protocol.ParseDirectedStrikeFrame(responses[0])
+	response, err := protocol.ParseDirectionalDefenseFrame(responses[0])
 	if err != nil {
 		t.Fatalf("parse response: %v", err)
 	}

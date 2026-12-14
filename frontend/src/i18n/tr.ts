@@ -10,7 +10,10 @@ const tr: Messages = {
   },
   devices: {
     detection: "Tespit", analysis: "Analiz", precision_df: "Hassas yön bulma",
-    directed_strike: "Yönlü müdahale", relay16: "Yönlü dar bant", fpv: "FPV", jamming: "Karıştırma",
+    directional_defense: "Yönlü savunma",
+    directional_narrowband_defense: "Yönlü dar bant savunması",
+    fpv: "FPV",
+    omnidirectional_defense: "Çok yönlü savunma",
   },
   states: { disabled: "Devre dışı", stopped: "Durduruldu", waiting: "Bağlantı bekleniyor", connected: "Bağlı" },
   drones: {
@@ -57,7 +60,7 @@ const tr: Messages = {
     exitNew: "Yapılandırma değişti. Çıkmadan önce yeni bir senaryo olarak kaydedilsin mi?",
     saveExit: "Kaydet ve çık", discardExit: "Kaydetmeden çık",
   },
-  jamming: {
+  omnidirectionalDefense: {
     faultMode: "Arıza modu",
     faultChannel: "Açık kalan kanal (1–10)",
     normal: "Normal",
@@ -79,7 +82,7 @@ const tr: Messages = {
     o3DataFile: "O3 / O4 veri dosyası", randomData: "Üretilen veriler", choose: "Seç",
     bearing: "Anten yönü (°, -1 geçersiz)", compass: "Pusula yönü (°)", intervalMS: "Veri aralığı (ms)", level: "Tepe seviyesi (dBμV)",
     quality: "Yön bulma kalitesi (0–100)", responseDelay: "Yanıt gecikmesi (ms)",
-    relay16Hint: "Platforma simülatörün IP adresi ve portuyla bir Yönlü Dar Bant modülü (tür 12) ekleyin. Modbus TCP, birim 1.",
+    directionalNarrowbandDefenseHint: "Platforma simülatörün IP adresi ve portuyla bir yönlü dar bant savunma modülü (tür 12) ekleyin. Modbus TCP, birim 1.",
     enableDevice: "Bu cihazı etkinleştir", enableModule: "{{name}} modülünü etkinleştir", enableFirst: "Önce bir modülü etkinleştirin",
     detectionDevice: "Tespit cihazı", deviceNumber: "Cihaz {{index}}", deleteDevice: "Cihazı sil", add: "Ekle",
     targetsAndPosition: "Hedefler ve konum", centerPoint: "Merkez konum", targets: "Özel hedefler",

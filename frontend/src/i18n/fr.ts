@@ -10,7 +10,10 @@ const fr: Messages = {
   },
   devices: {
     detection: "Détection", analysis: "Analyse", precision_df: "Radiogoniométrie de précision",
-    directed_strike: "Intervention directionnelle", relay16: "Bande étroite directionnelle", fpv: "FPV", jamming: "Brouillage",
+    directional_defense: "Défense directionnelle",
+    directional_narrowband_defense: "Défense directionnelle à bande étroite",
+    fpv: "FPV",
+    omnidirectional_defense: "Défense omnidirectionnelle",
   },
   states: { disabled: "Désactivé", stopped: "Arrêté", waiting: "En attente de connexion", connected: "Connecté" },
   drones: {
@@ -57,7 +60,7 @@ const fr: Messages = {
     exitNew: "La configuration a changé. L’enregistrer dans un nouveau scénario avant de quitter ?",
     saveExit: "Enregistrer et quitter", discardExit: "Quitter sans enregistrer",
   },
-  jamming: {
+  omnidirectionalDefense: {
     faultMode: "Mode de panne",
     faultChannel: "Canal bloqué actif (1–10)",
     normal: "Normal",
@@ -79,7 +82,7 @@ const fr: Messages = {
     o3DataFile: "Fichier de données O3 / O4", randomData: "Données générées", choose: "Choisir",
     bearing: "Relèvement d’antenne (°, -1 invalide)", compass: "Cap du compas (°)", intervalMS: "Intervalle des données (ms)", level: "Niveau de crête (dBμV)",
     quality: "Qualité de radiogoniométrie (0–100)", responseDelay: "Délai de réponse (ms)",
-    relay16Hint: "Ajoutez un module de bande étroite directionnelle (type 12) sur la plateforme avec l’IP et le port du simulateur. Modbus TCP, unité 1.",
+    directionalNarrowbandDefenseHint: "Ajoutez un module de défense directionnelle à bande étroite (type 12) sur la plateforme avec l’IP et le port du simulateur. Modbus TCP, unité 1.",
     enableDevice: "Activer cet appareil", enableModule: "Activer {{name}}", enableFirst: "Activez d’abord un module",
     detectionDevice: "Appareil de détection", deviceNumber: "Appareil {{index}}", deleteDevice: "Supprimer l’appareil", add: "Ajouter",
     targetsAndPosition: "Cibles et position", centerPoint: "Position centrale", targets: "Cibles personnalisées",

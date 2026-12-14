@@ -7,13 +7,13 @@ import (
 	"testing"
 )
 
-func TestJammingPacketLittleEndian(t *testing.T) {
+func TestOmnidirectionalDefensePacketLittleEndian(t *testing.T) {
 	t.Parallel()
 	wire, err := hex.DecodeString("aa01000804012155")
 	if err != nil {
 		t.Fatal(err)
 	}
-	packet, err := ParseJammingPacket(wire)
+	packet, err := ParseOmnidirectionalDefensePacket(wire)
 	if err != nil || packet.ID != 1 {
 		t.Fatalf("parse ID: packet=%+v, err=%v", packet, err)
 	}
@@ -24,7 +24,7 @@ func TestJammingPacketLittleEndian(t *testing.T) {
 	}
 }
 
-func TestJammingResponseEncoding(t *testing.T) {
+func TestOmnidirectionalDefenseResponseEncoding(t *testing.T) {
 	t.Parallel()
 	t.Run("module fields", func(t *testing.T) {
 		packet := CreateModuleInfoResponse(1, []ModuleInfo{{
@@ -45,7 +45,7 @@ func TestJammingResponseEncoding(t *testing.T) {
 	})
 }
 
-func TestParseJammingPacketRejectsMalformedFrames(t *testing.T) {
+func TestParseOmnidirectionalDefensePacketRejectsMalformedFrames(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name string
@@ -58,14 +58,14 @@ func TestParseJammingPacketRejectsMalformedFrames(t *testing.T) {
 		{"tail", []byte{0xaa, 1, 0, 6, 5, 0}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := ParseJammingPacket(tt.wire); err == nil {
+			if _, err := ParseOmnidirectionalDefensePacket(tt.wire); err == nil {
 				t.Fatal("malformed packet was accepted")
 			}
 		})
 	}
 }
 
-func TestJammingStreamDecoder(t *testing.T) {
+func TestOmnidirectionalDefenseStreamDecoder(t *testing.T) {
 	t.Parallel()
 	// Header/tail bytes in the payload must not be treated as frame boundaries.
 	wire := []byte{0xaa, 1, 0, 8, 0x10, 0xaa, 0x55, 0x55}
@@ -73,8 +73,8 @@ func TestJammingStreamDecoder(t *testing.T) {
 	stream := append(bytes.Clone(wire), query...)
 	for size := 1; size <= len(stream); size++ {
 		t.Run(fmt.Sprintf("chunk size %d", size), func(t *testing.T) {
-			var decoder JammingStreamDecoder
-			var packets []*JammingPacket
+			var decoder OmnidirectionalDefenseStreamDecoder
+			var packets []*OmnidirectionalDefensePacket
 			for offset := 0; offset < len(stream); offset += size {
 				packets = append(packets, decoder.Feed(stream[offset:min(offset+size, len(stream))])...)
 			}
@@ -88,7 +88,7 @@ func TestJammingStreamDecoder(t *testing.T) {
 		})
 	}
 	t.Run("recover after noise and bad frame", func(t *testing.T) {
-		var decoder JammingStreamDecoder
+		var decoder OmnidirectionalDefenseStreamDecoder
 		garbage := []byte{0, 0x55, 0xaa, 1, 0, 5, 0xaa, 1, 0, 6, 5, 0}
 		packets := decoder.Feed(append(garbage, query...))
 		if len(packets) != 1 || !bytes.Equal(packets[0].ToBytes(), query) {

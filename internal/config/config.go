@@ -70,16 +70,16 @@ type DetectionConfig struct {
 	RebootOfflineSeconds uint32 `json:"reboot_offline_seconds"` // 重启离线时长，单位秒
 }
 
-// DirectedStrikeConfig configures the simulated directed-strike TCP device.
-type DirectedStrikeConfig struct {
+// DirectionalDefenseConfig configures the simulated directional defense TCP device.
+type DirectionalDefenseConfig struct {
 	Enabled         bool   `json:"enabled"`
 	Host            string `json:"host"`
 	Port            int    `json:"port"`
 	ResponseDelayMS int    `json:"response_delay_ms"`
 }
 
-// Relay16Config configures the independent type-12 Modbus TCP simulator.
-type Relay16Config struct {
+// DirectionalNarrowbandDefenseConfig configures the independent type-12 Modbus TCP simulator.
+type DirectionalNarrowbandDefenseConfig struct {
 	Enabled         bool   `json:"enabled"`
 	Host            string `json:"host"`
 	Port            int    `json:"port"`
@@ -215,30 +215,24 @@ func (c *DetectionConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// JammingConfig 干扰模块配置
-// type JammingConfig struct {
-// 	// DeviceID int `json:"deviceID"` // 设备ID
-// 	BaseConfig
-// }
-
 // Config 配置结构体
 type Config struct {
-	MinPushSpeed               int                  `json:"min_push_speed"`                 // 全局最小推送间隔（毫秒）
-	MaxPushSpeed               int                  `json:"max_push_speed"`                 // 全局最大推送间隔（毫秒）
-	PredefinedDrones           []PredefinedDrone    `json:"predefined_drones"`              // 预定义的无人机列表（与模块内drone_count可同时使用）
-	RandomDroneRefreshInterval int                  `json:"random_drone_refresh_interval"`  // 随机无人机刷新间隔（秒），0表示不刷新
-	MaxDirectionChange         float64              `json:"max_direction_change"`           // 最大方向变化，单位度
-	MaxDistanceFromCenterPoint float64              `json:"max_distance_from_center_point"` // 最大距离中心点距离，单位米
-	CenterPoint                GPS                  `json:"center_point"`                   // 中心点
-	Analysis                   AnalysisConfig       `json:"analysis"`                       // 解析模块配置
-	Detection                  DetectionConfig      `json:"detection"`                      // 侦测模块配置
-	Detections                 []DetectionConfig    `json:"detections"`                     // 多侦测模块配置
-	JointDirection             JointDirectionConfig `json:"joint_direction"`                // 联合测向共享侦测目标
-	FPV                        BaseConfig           `json:"fpv"`                            // FPV模块配置
-	Jamming                    JammingConfig        `json:"jamming"`                        // 干扰模块配置
-	DirectedStrike             DirectedStrikeConfig `json:"directed_strike"`                // 定向打击设备模拟器配置
-	Relay16                    Relay16Config        `json:"relay16"`                        // 定向窄带继电器模拟器配置
-	PrecisionDF                PrecisionDFConfig    `json:"precision_df"`                   // 精准测向接收机模拟器配置
+	MinPushSpeed                 int                                `json:"min_push_speed"`                 // 全局最小推送间隔（毫秒）
+	MaxPushSpeed                 int                                `json:"max_push_speed"`                 // 全局最大推送间隔（毫秒）
+	PredefinedDrones             []PredefinedDrone                  `json:"predefined_drones"`              // 预定义的无人机列表（与模块内drone_count可同时使用）
+	RandomDroneRefreshInterval   int                                `json:"random_drone_refresh_interval"`  // 随机无人机刷新间隔（秒），0表示不刷新
+	MaxDirectionChange           float64                            `json:"max_direction_change"`           // 最大方向变化，单位度
+	MaxDistanceFromCenterPoint   float64                            `json:"max_distance_from_center_point"` // 最大距离中心点距离，单位米
+	CenterPoint                  GPS                                `json:"center_point"`                   // 中心点
+	Analysis                     AnalysisConfig                     `json:"analysis"`                       // 解析模块配置
+	Detection                    DetectionConfig                    `json:"detection"`                      // 侦测模块配置
+	Detections                   []DetectionConfig                  `json:"detections"`                     // 多侦测模块配置
+	JointDirection               JointDirectionConfig               `json:"joint_direction"`                // 联合测向共享侦测目标
+	FPV                          BaseConfig                         `json:"fpv"`                            // FPV模块配置
+	OmnidirectionalDefense       OmnidirectionalDefenseConfig       `json:"omnidirectional_defense"`        // 全向防御模块配置
+	DirectionalDefense           DirectionalDefenseConfig           `json:"directional_defense"`            // 定向防御设备模拟器配置
+	DirectionalNarrowbandDefense DirectionalNarrowbandDefenseConfig `json:"directional_narrowband_defense"` // 定向窄带防御继电器模拟器配置
+	PrecisionDF                  PrecisionDFConfig                  `json:"precision_df"`                   // 精准测向接收机模拟器配置
 }
 
 func normalizeOptionalString(value *string) *string {
@@ -310,9 +304,9 @@ func NormalizeConfig(cfg *Config) {
 	}
 	normalizeDetectionConfig(&cfg.Detection)
 	cfg.FPV.Hosts = normalizeHosts(cfg.FPV.Hosts)
-	cfg.Jamming.normalize()
-	cfg.DirectedStrike.Host = strings.TrimSpace(cfg.DirectedStrike.Host)
-	cfg.Relay16.Host = strings.TrimSpace(cfg.Relay16.Host)
+	cfg.OmnidirectionalDefense.normalize()
+	cfg.DirectionalDefense.Host = strings.TrimSpace(cfg.DirectionalDefense.Host)
+	cfg.DirectionalNarrowbandDefense.Host = strings.TrimSpace(cfg.DirectionalNarrowbandDefense.Host)
 	cfg.PrecisionDF.Host = strings.TrimSpace(cfg.PrecisionDF.Host)
 	cfg.Analysis.O3PlusO4DataFile = normalizeOptionalString(cfg.Analysis.O3PlusO4DataFile)
 
@@ -339,25 +333,39 @@ func ValidateConfig(cfg *Config) error {
 	return validateConfig(cfg)
 }
 
+// 旧场景只在新键缺失时回退。先选键再解码，避免旧值覆盖显式关闭的模块。
+func decodeRenamedModule[T any](current, legacy json.RawMessage, dst *T) error {
+	if current == nil {
+		current = legacy
+	}
+	if current == nil {
+		return nil
+	}
+	return json.Unmarshal(current, dst)
+}
+
 func (c *Config) UnmarshalJSON(data []byte) error {
 	type rawConfig struct {
-		MinPushSpeed               int                   `json:"min_push_speed"`
-		MaxPushSpeed               int                   `json:"max_push_speed"`
-		LegacyDroneCount           *int                  `json:"drone_count"`
-		PredefinedDrones           []PredefinedDrone     `json:"predefined_drones"`
-		RandomDroneRefreshInterval int                   `json:"random_drone_refresh_interval"`
-		MaxDirectionChange         float64               `json:"max_direction_change"`
-		MaxDistanceFromCenterPoint float64               `json:"max_distance_from_center_point"`
-		CenterPoint                GPS                   `json:"center_point"`
-		Analysis                   json.RawMessage       `json:"analysis"`
-		Detection                  json.RawMessage       `json:"detection"`
-		Detections                 []json.RawMessage     `json:"detections"`
-		JointDirection             json.RawMessage       `json:"joint_direction"`
-		FPV                        BaseConfig            `json:"fpv"`
-		Jamming                    JammingConfig         `json:"jamming"`
-		DirectedStrike             *DirectedStrikeConfig `json:"directed_strike"`
-		Relay16                    json.RawMessage       `json:"relay16"`
-		PrecisionDF                json.RawMessage       `json:"precision_df"`
+		MinPushSpeed                       int               `json:"min_push_speed"`
+		MaxPushSpeed                       int               `json:"max_push_speed"`
+		LegacyDroneCount                   *int              `json:"drone_count"`
+		PredefinedDrones                   []PredefinedDrone `json:"predefined_drones"`
+		RandomDroneRefreshInterval         int               `json:"random_drone_refresh_interval"`
+		MaxDirectionChange                 float64           `json:"max_direction_change"`
+		MaxDistanceFromCenterPoint         float64           `json:"max_distance_from_center_point"`
+		CenterPoint                        GPS               `json:"center_point"`
+		Analysis                           json.RawMessage   `json:"analysis"`
+		Detection                          json.RawMessage   `json:"detection"`
+		Detections                         []json.RawMessage `json:"detections"`
+		JointDirection                     json.RawMessage   `json:"joint_direction"`
+		FPV                                BaseConfig        `json:"fpv"`
+		OmnidirectionalDefense             json.RawMessage   `json:"omnidirectional_defense"`
+		DirectionalDefense                 json.RawMessage   `json:"directional_defense"`
+		DirectionalNarrowbandDefense       json.RawMessage   `json:"directional_narrowband_defense"`
+		LegacyOmnidirectionalDefense       json.RawMessage   `json:"jamming"`
+		LegacyDirectionalDefense           json.RawMessage   `json:"directed_strike"`
+		LegacyDirectionalNarrowbandDefense json.RawMessage   `json:"relay16"`
+		PrecisionDF                        json.RawMessage   `json:"precision_df"`
 	}
 
 	type moduleCount struct {
@@ -377,23 +385,28 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	c.MaxDistanceFromCenterPoint = raw.MaxDistanceFromCenterPoint
 	c.CenterPoint = raw.CenterPoint
 	c.FPV = raw.FPV
-	c.Jamming = raw.Jamming
 	c.JointDirection = JointDirectionConfig{HopIntervalMS: 1500}
 	if len(raw.JointDirection) > 0 {
 		if err := json.Unmarshal(raw.JointDirection, &c.JointDirection); err != nil {
 			return err
 		}
 	}
-	if raw.DirectedStrike != nil {
-		c.DirectedStrike = *raw.DirectedStrike
-	} else {
-		c.DirectedStrike = defaultDirectedStrikeConfig(false)
+	c.OmnidirectionalDefense = OmnidirectionalDefenseConfig{}
+	if err := decodeRenamedModule(raw.OmnidirectionalDefense, raw.LegacyOmnidirectionalDefense, &c.OmnidirectionalDefense); err != nil {
+		return err
 	}
-	c.Relay16 = defaultRelay16Config()
-	if len(raw.Relay16) > 0 {
-		if err := json.Unmarshal(raw.Relay16, &c.Relay16); err != nil {
-			return err
-		}
+	var directional *DirectionalDefenseConfig
+	if err := decodeRenamedModule(raw.DirectionalDefense, raw.LegacyDirectionalDefense, &directional); err != nil {
+		return err
+	}
+	if directional != nil {
+		c.DirectionalDefense = *directional
+	} else {
+		c.DirectionalDefense = defaultDirectionalDefenseConfig(false)
+	}
+	c.DirectionalNarrowbandDefense = defaultDirectionalNarrowbandDefenseConfig()
+	if err := decodeRenamedModule(raw.DirectionalNarrowbandDefense, raw.LegacyDirectionalNarrowbandDefense, &c.DirectionalNarrowbandDefense); err != nil {
+		return err
 	}
 	c.PrecisionDF = defaultPrecisionDFConfig()
 	if len(raw.PrecisionDF) > 0 {
@@ -582,25 +595,25 @@ func DefaultConfig() *Config {
 			Hosts:    []string{"127.0.0.1"},
 			Port:     10000,
 		},
-		Jamming: JammingConfig{
+		OmnidirectionalDefense: OmnidirectionalDefenseConfig{
 			Enabled:  true,
 			DeviceID: 2345,
 			Hosts:    []string{"127.0.0.1"},
 			Port:     10003,
 		},
-		DirectedStrike: defaultDirectedStrikeConfig(true),
-		Relay16:        defaultRelay16Config(),
-		PrecisionDF:    defaultPrecisionDFConfig(),
-		JointDirection: JointDirectionConfig{HopIntervalMS: 1500},
+		DirectionalDefense:           defaultDirectionalDefenseConfig(true),
+		DirectionalNarrowbandDefense: defaultDirectionalNarrowbandDefenseConfig(),
+		PrecisionDF:                  defaultPrecisionDFConfig(),
+		JointDirection:               JointDirectionConfig{HopIntervalMS: 1500},
 	}
-	cfg.Relay16.Enabled = true
+	cfg.DirectionalNarrowbandDefense.Enabled = true
 	cfg.PrecisionDF.Enabled = true
 	NormalizeConfig(cfg)
 	return cfg
 }
 
-func defaultDirectedStrikeConfig(enabled bool) DirectedStrikeConfig {
-	return DirectedStrikeConfig{
+func defaultDirectionalDefenseConfig(enabled bool) DirectionalDefenseConfig {
+	return DirectionalDefenseConfig{
 		Enabled:         enabled,
 		Host:            "0.0.0.0",
 		Port:            19000,
@@ -608,8 +621,8 @@ func defaultDirectedStrikeConfig(enabled bool) DirectedStrikeConfig {
 	}
 }
 
-func defaultRelay16Config() Relay16Config {
-	return Relay16Config{Host: "0.0.0.0", Port: 1030}
+func defaultDirectionalNarrowbandDefenseConfig() DirectionalNarrowbandDefenseConfig {
+	return DirectionalNarrowbandDefenseConfig{Host: "0.0.0.0", Port: 1030}
 }
 
 func defaultPrecisionDFConfig() PrecisionDFConfig {
@@ -770,16 +783,16 @@ func validateConfig(config *Config) error {
 		return fmt.Errorf("FPV配置错误: %v", err)
 	}
 
-	// 验证Jamming配置
-	if err := validateJammingConfig(config.Jamming); err != nil {
-		return fmt.Errorf("jamming配置错误: %v", err)
+	// 验证全向防御配置
+	if err := validateOmnidirectionalDefenseConfig(config.OmnidirectionalDefense); err != nil {
+		return fmt.Errorf("全向防御模拟器配置错误: %v", err)
 	}
 
-	if err := validateDirectedStrikeConfig(&config.DirectedStrike); err != nil {
-		return fmt.Errorf("定向打击模拟器配置错误: %v", err)
+	if err := validateDirectionalDefenseConfig(&config.DirectionalDefense); err != nil {
+		return fmt.Errorf("定向防御模拟器配置错误: %v", err)
 	}
-	if err := validateRelay16Config(&config.Relay16); err != nil {
-		return fmt.Errorf("定向窄带模拟器配置错误: %v", err)
+	if err := validateDirectionalNarrowbandDefenseConfig(&config.DirectionalNarrowbandDefense); err != nil {
+		return fmt.Errorf("定向窄带防御模拟器配置错误: %v", err)
 	}
 	if err := validatePrecisionDFConfig(&config.PrecisionDF); err != nil {
 		return fmt.Errorf("精准测向模拟器配置错误: %v", err)
@@ -816,7 +829,7 @@ func validatePrecisionDFConfig(c *PrecisionDFConfig) error {
 	return nil
 }
 
-func validateDirectedStrikeConfig(config *DirectedStrikeConfig) error {
+func validateDirectionalDefenseConfig(config *DirectionalDefenseConfig) error {
 	if !config.Enabled {
 		return nil
 	}
@@ -832,7 +845,7 @@ func validateDirectedStrikeConfig(config *DirectedStrikeConfig) error {
 	return nil
 }
 
-func validateRelay16Config(c *Relay16Config) error {
+func validateDirectionalNarrowbandDefenseConfig(c *DirectionalNarrowbandDefenseConfig) error {
 	if !c.Enabled {
 		return nil
 	}

@@ -31,13 +31,13 @@ type DroneGroup struct {
 
 // Status 整体引擎状态
 type Status struct {
-	Running        bool                            `json:"running"`
-	Modules        []ModuleStatus                  `json:"modules"`
-	DroneCount     int                             `json:"droneCount"`
-	DroneGroups    []DroneGroup                    `json:"droneGroups,omitempty"`
-	DirectedStrike *modules.DirectedStrikeSnapshot `json:"directedStrike,omitempty"`
-	Relay16        *modules.Relay16Snapshot        `json:"relay16,omitempty"`
-	PrecisionDF    *modules.PrecisionDFSnapshot    `json:"precisionDF,omitempty"`
+	Running                      bool                                          `json:"running"`
+	Modules                      []ModuleStatus                                `json:"modules"`
+	DroneCount                   int                                           `json:"droneCount"`
+	DroneGroups                  []DroneGroup                                  `json:"droneGroups,omitempty"`
+	DirectionalDefense           *modules.DirectionalDefenseSnapshot           `json:"directionalDefense,omitempty"`
+	DirectionalNarrowbandDefense *modules.DirectionalNarrowbandDefenseSnapshot `json:"directionalNarrowbandDefense,omitempty"`
+	PrecisionDF                  *modules.PrecisionDFSnapshot                  `json:"precisionDF,omitempty"`
 }
 
 type droneSource struct {
@@ -54,13 +54,13 @@ type Engine struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 
-	analysis       modules.AnalysisModule
-	fpv            modules.FPVModule
-	detections     []modules.DetectionUDPServerModule
-	jamming        modules.JammingModule
-	directedStrike modules.DirectedStrikeModule
-	relay16        *modules.Relay16Module
-	precisionDF    *modules.PrecisionDFModule
+	analysis                     modules.AnalysisModule
+	fpv                          modules.FPVModule
+	detections                   []modules.DetectionUDPServerModule
+	omnidirectionalDefense       modules.OmnidirectionalDefenseModule
+	directionalDefense           modules.DirectionalDefenseModule
+	directionalNarrowbandDefense *modules.DirectionalNarrowbandDefenseModule
+	precisionDF                  *modules.PrecisionDFModule
 
 	droneSources   []droneSource
 	jointDirection *mocks.JointDirectionState
@@ -85,9 +85,9 @@ func (e *Engine) Start(cfg *config.Config) error {
 	e.analysis = nil
 	e.fpv = nil
 	e.detections = nil
-	e.jamming = nil
-	e.directedStrike = nil
-	e.relay16 = nil
+	e.omnidirectionalDefense = nil
+	e.directionalDefense = nil
+	e.directionalNarrowbandDefense = nil
 	e.precisionDF = nil
 	e.jointDirection = nil
 	if cfg.JointDirection.Enabled {
@@ -133,47 +133,47 @@ func (e *Engine) Start(cfg *config.Config) error {
 		}
 		e.fpv = modules.NewFPVModule(cfg.FPV.DeviceID, fpvMock)
 	}
-	if cfg.Jamming.Enabled {
-		log.Printf("[Engine] 创建干扰打击模块，设备ID=%d", cfg.Jamming.DeviceID)
-		e.jamming = modules.NewJammingModule(cfg.Jamming.DeviceID)
+	if cfg.OmnidirectionalDefense.Enabled {
+		log.Printf("[Engine] 创建全向防御模块，设备ID=%d", cfg.OmnidirectionalDefense.DeviceID)
+		e.omnidirectionalDefense = modules.NewOmnidirectionalDefenseModule(cfg.OmnidirectionalDefense.DeviceID)
 	}
-	if cfg.DirectedStrike.Enabled {
-		listenAddress := net.JoinHostPort(cfg.DirectedStrike.Host, fmt.Sprintf("%d", cfg.DirectedStrike.Port))
-		log.Printf("[Engine] 创建定向打击模拟器，监听地址=%s", listenAddress)
-		directedStrike, err := modules.NewDirectedStrikeModule(
+	if cfg.DirectionalDefense.Enabled {
+		listenAddress := net.JoinHostPort(cfg.DirectionalDefense.Host, fmt.Sprintf("%d", cfg.DirectionalDefense.Port))
+		log.Printf("[Engine] 创建定向防御模拟器，监听地址=%s", listenAddress)
+		directionalDefense, err := modules.NewDirectionalDefenseModule(
 			listenAddress,
-			time.Duration(cfg.DirectedStrike.ResponseDelayMS)*time.Millisecond,
+			time.Duration(cfg.DirectionalDefense.ResponseDelayMS)*time.Millisecond,
 		)
 		if err != nil {
-			return fmt.Errorf("启动定向打击模拟器: %w", err)
+			return fmt.Errorf("启动定向防御模拟器: %w", err)
 		}
-		e.directedStrike = directedStrike
+		e.directionalDefense = directionalDefense
 	}
 	if cfg.PrecisionDF.Enabled {
 		precisionDF, err := modules.NewPrecisionDFModule(cfg.PrecisionDF, cfg.CenterPoint)
 		if err != nil {
-			if e.directedStrike != nil {
-				e.directedStrike.Stop()
-				e.directedStrike = nil
+			if e.directionalDefense != nil {
+				e.directionalDefense.Stop()
+				e.directionalDefense = nil
 			}
 			return fmt.Errorf("启动精准测向模拟器: %w", err)
 		}
 		e.precisionDF = precisionDF
 	}
-	if cfg.Relay16.Enabled {
-		relay16, err := modules.NewRelay16Module(cfg.Relay16)
+	if cfg.DirectionalNarrowbandDefense.Enabled {
+		directionalNarrowbandDefense, err := modules.NewDirectionalNarrowbandDefenseModule(cfg.DirectionalNarrowbandDefense)
 		if err != nil {
-			if e.directedStrike != nil {
-				e.directedStrike.Stop()
-				e.directedStrike = nil
+			if e.directionalDefense != nil {
+				e.directionalDefense.Stop()
+				e.directionalDefense = nil
 			}
 			if e.precisionDF != nil {
 				e.precisionDF.Stop()
 				e.precisionDF = nil
 			}
-			return fmt.Errorf("启动定向窄带模拟器: %w", err)
+			return fmt.Errorf("启动定向窄带防御模拟器: %w", err)
 		}
-		e.relay16 = relay16
+		e.directionalNarrowbandDefense = directionalNarrowbandDefense
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -198,21 +198,21 @@ func (e *Engine) Start(cfg *config.Config) error {
 			}
 		}(i, detection)
 	}
-	if e.jamming != nil {
+	if e.omnidirectionalDefense != nil {
 		e.wg.Add(1)
-		go func() { defer e.wg.Done(); e.jamming.Start() }()
+		go func() { defer e.wg.Done(); e.omnidirectionalDefense.Start() }()
 	}
-	if e.directedStrike != nil {
+	if e.directionalDefense != nil {
 		e.wg.Add(1)
-		go func() { defer e.wg.Done(); e.directedStrike.Start() }()
+		go func() { defer e.wg.Done(); e.directionalDefense.Start() }()
 	}
 	if e.precisionDF != nil {
 		e.wg.Add(1)
 		go func() { defer e.wg.Done(); e.precisionDF.Start() }()
 	}
-	if e.relay16 != nil {
+	if e.directionalNarrowbandDefense != nil {
 		e.wg.Add(1)
-		go func() { defer e.wg.Done(); e.relay16.Start() }()
+		go func() { defer e.wg.Done(); e.directionalNarrowbandDefense.Start() }()
 	}
 
 	if cfg.RandomDroneRefreshInterval > 0 {
@@ -275,11 +275,11 @@ func (e *Engine) UpdateRuntimeConfig(cfg config.Config) error {
 	if err := e.validateJointDirectionUpdate(cfg.JointDirection); err != nil {
 		return err
 	}
-	if e.jamming == nil {
-		if cfg.Jamming.Enabled {
-			return fmt.Errorf("请先停止模拟器再开启全向模块")
+	if e.omnidirectionalDefense == nil {
+		if cfg.OmnidirectionalDefense.Enabled {
+			return fmt.Errorf("请先停止模拟器再开启全向防御模块")
 		}
-	} else if err := e.jamming.UpdateSimulation(cfg.Jamming); err != nil {
+	} else if err := e.omnidirectionalDefense.UpdateSimulation(cfg.OmnidirectionalDefense); err != nil {
 		return err
 	}
 	if e.jointDirection != nil {
@@ -307,17 +307,17 @@ func (e *Engine) Stop() {
 	for _, detection := range e.detections {
 		detection.Stop()
 	}
-	if e.jamming != nil {
-		e.jamming.Stop()
+	if e.omnidirectionalDefense != nil {
+		e.omnidirectionalDefense.Stop()
 	}
-	if e.directedStrike != nil {
-		e.directedStrike.Stop()
+	if e.directionalDefense != nil {
+		e.directionalDefense.Stop()
 	}
 	if e.precisionDF != nil {
 		e.precisionDF.Stop()
 	}
-	if e.relay16 != nil {
-		e.relay16.Stop()
+	if e.directionalNarrowbandDefense != nil {
+		e.directionalNarrowbandDefense.Stop()
 	}
 	e.running = false
 
@@ -380,9 +380,9 @@ func (e *Engine) GetStatus() Status {
 	analysis := e.analysis
 	fpv := e.fpv
 	detections := append([]modules.DetectionUDPServerModule(nil), e.detections...)
-	jamming := e.jamming
-	directedStrike := e.directedStrike
-	relay16 := e.relay16
+	omnidirectionalDefense := e.omnidirectionalDefense
+	directionalDefense := e.directionalDefense
+	directionalNarrowbandDefense := e.directionalNarrowbandDefense
 	precisionDF := e.precisionDF
 	droneSources := e.droneSources
 	e.mu.Unlock()
@@ -394,9 +394,9 @@ func (e *Engine) GetStatus() Status {
 				{Name: "analysis"},
 				{Name: "detection"},
 				{Name: "fpv"},
-				{Name: "jamming"},
-				{Name: "directed_strike"},
-				{Name: "relay16"},
+				{Name: string(modules.ModuleTypeOmnidirectionalDefense)},
+				{Name: string(modules.ModuleTypeDirectionalDefense)},
+				{Name: string(modules.ModuleTypeDirectionalNarrowbandDefense)},
 				{Name: "precision_df"},
 			},
 		}
@@ -435,31 +435,31 @@ func (e *Engine) GetStatus() Status {
 	if !detectionLastActivityAt.IsZero() {
 		detectionLastActivity = detectionLastActivityAt.Format(time.RFC3339)
 	}
-	jammingCount := 0
-	if jamming != nil {
-		jammingCount = jamming.ConnectedCount()
+	omnidirectionalDefenseCount := 0
+	if omnidirectionalDefense != nil {
+		omnidirectionalDefenseCount = omnidirectionalDefense.ConnectedCount()
 	}
-	var directedStrikeSnapshot *modules.DirectedStrikeSnapshot
-	directedStrikeStatus := ModuleStatus{Name: "directed_strike"}
-	if directedStrike != nil {
-		snapshot := directedStrike.Snapshot()
-		directedStrikeSnapshot = &snapshot
-		directedStrikeStatus.Connected = snapshot.ActiveConnections > 0
-		directedStrikeStatus.ConnectionCount = snapshot.ActiveConnections
-		directedStrikeStatus.SentCount = int64(snapshot.SentFrames)
-		directedStrikeStatus.LastActivityAt = snapshot.LastActivityAt
-		directedStrikeStatus.ClientAddresses = append([]string(nil), snapshot.ClientAddresses...)
+	var directionalDefenseSnapshot *modules.DirectionalDefenseSnapshot
+	directionalDefenseStatus := ModuleStatus{Name: string(modules.ModuleTypeDirectionalDefense)}
+	if directionalDefense != nil {
+		snapshot := directionalDefense.Snapshot()
+		directionalDefenseSnapshot = &snapshot
+		directionalDefenseStatus.Connected = snapshot.ActiveConnections > 0
+		directionalDefenseStatus.ConnectionCount = snapshot.ActiveConnections
+		directionalDefenseStatus.SentCount = int64(snapshot.SentFrames)
+		directionalDefenseStatus.LastActivityAt = snapshot.LastActivityAt
+		directionalDefenseStatus.ClientAddresses = append([]string(nil), snapshot.ClientAddresses...)
 	}
-	var relay16Snapshot *modules.Relay16Snapshot
-	relay16Status := ModuleStatus{Name: "relay16"}
-	if relay16 != nil {
-		snapshot := relay16.Snapshot()
-		relay16Snapshot = &snapshot
-		relay16Status.Connected = snapshot.Connected
-		relay16Status.ConnectionCount = snapshot.ActiveConnections
-		relay16Status.SentCount = int64(snapshot.SentFrames)
-		relay16Status.LastActivityAt = snapshot.LastActivityAt
-		relay16Status.ClientAddresses = snapshot.ClientAddresses
+	var directionalNarrowbandDefenseSnapshot *modules.DirectionalNarrowbandDefenseSnapshot
+	directionalNarrowbandDefenseStatus := ModuleStatus{Name: string(modules.ModuleTypeDirectionalNarrowbandDefense)}
+	if directionalNarrowbandDefense != nil {
+		snapshot := directionalNarrowbandDefense.Snapshot()
+		directionalNarrowbandDefenseSnapshot = &snapshot
+		directionalNarrowbandDefenseStatus.Connected = snapshot.Connected
+		directionalNarrowbandDefenseStatus.ConnectionCount = snapshot.ActiveConnections
+		directionalNarrowbandDefenseStatus.SentCount = int64(snapshot.SentFrames)
+		directionalNarrowbandDefenseStatus.LastActivityAt = snapshot.LastActivityAt
+		directionalNarrowbandDefenseStatus.ClientAddresses = snapshot.ClientAddresses
 	}
 	var precisionDFSnapshot *modules.PrecisionDFSnapshot
 	precisionDFStatus := ModuleStatus{Name: "precision_df"}
@@ -476,19 +476,19 @@ func (e *Engine) GetStatus() Status {
 	}
 
 	return Status{
-		Running:        true,
-		DroneCount:     droneCount,
-		DroneGroups:    groups,
-		DirectedStrike: directedStrikeSnapshot,
-		Relay16:        relay16Snapshot,
-		PrecisionDF:    precisionDFSnapshot,
+		Running:                      true,
+		DroneCount:                   droneCount,
+		DroneGroups:                  groups,
+		DirectionalDefense:           directionalDefenseSnapshot,
+		DirectionalNarrowbandDefense: directionalNarrowbandDefenseSnapshot,
+		PrecisionDF:                  precisionDFSnapshot,
 		Modules: []ModuleStatus{
 			{Name: "analysis", Connected: analysisCount > 0, ConnectionCount: analysisCount},
 			{Name: "detection", Connected: detectionCount > 0, ConnectionCount: detectionCount, LastActivityAt: detectionLastActivity, ClientAddresses: detectionClients},
 			{Name: "fpv", Connected: fpvCount > 0, ConnectionCount: fpvCount},
-			{Name: "jamming", Connected: jammingCount > 0, ConnectionCount: jammingCount},
-			directedStrikeStatus,
-			relay16Status,
+			{Name: string(modules.ModuleTypeOmnidirectionalDefense), Connected: omnidirectionalDefenseCount > 0, ConnectionCount: omnidirectionalDefenseCount},
+			directionalDefenseStatus,
+			directionalNarrowbandDefenseStatus,
 			precisionDFStatus,
 		},
 	}

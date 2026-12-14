@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestRelay16CoilRequests(t *testing.T) {
+func TestDirectionalNarrowbandDefenseCoilRequests(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
@@ -35,7 +35,7 @@ func TestRelay16CoilRequests(t *testing.T) {
 		{"extra write data", 1, []byte{15, 0, 0, 0, 1, 1, 0xff, 0}, []byte{0x8f, 3}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			module := &Relay16Module{ctx: context.Background(), outputMask: tc.initial}
+			module := &DirectionalNarrowbandDefenseModule{ctx: context.Background(), outputMask: tc.initial}
 			if got := module.handlePDU(tc.pdu); !bytes.Equal(got, tc.reply) {
 				t.Fatalf("reply = % X, want % X", got, tc.reply)
 			}
@@ -46,18 +46,18 @@ func TestRelay16CoilRequests(t *testing.T) {
 	}
 }
 
-func TestRelay16StoppedBoardCannotReenableOutput(t *testing.T) {
+func TestDirectionalNarrowbandDefenseStoppedBoardCannotReenableOutput(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	module := &Relay16Module{ctx: ctx}
+	module := &DirectionalNarrowbandDefenseModule{ctx: ctx}
 	reply := module.handlePDU([]byte{15, 0, 0, 0, 15, 2, 0xff, 0x7f})
 	if !bytes.Equal(reply, []byte{0x8f, 4}) || module.Snapshot().OutputMask != 0 {
 		t.Fatalf("stopped board accepted write: % X", reply)
 	}
 }
 
-func TestRelay16ShortLivedPollingConnections(t *testing.T) {
-	module := &Relay16Module{listening: true, lastActivityAt: time.Now()}
+func TestDirectionalNarrowbandDefenseShortLivedPollingConnections(t *testing.T) {
+	module := &DirectionalNarrowbandDefenseModule{listening: true, lastActivityAt: time.Now()}
 	if !module.Snapshot().Connected {
 		t.Fatal("recent polling was reported as disconnected")
 	}

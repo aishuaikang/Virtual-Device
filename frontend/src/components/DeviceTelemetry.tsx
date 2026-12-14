@@ -16,11 +16,12 @@ export default function DeviceTelemetry({
   if (!status?.running) return null;
   const module = status.modules?.find((item) => item.name === device);
   const receiver = device === "precision_df" ? status.precisionDF : undefined;
-  const directed =
-    device === "directed_strike" ? status.directedStrike : undefined;
-  const relay = device === "relay16" ? status.relay16 : undefined;
-  const activeOutputs = relay
-    ? Array.from({ length: 15 }, (_, bit) => (relay.outputMask >> bit) & 1)
+  const directionalDefense =
+    device === "directional_defense" ? status.directionalDefense : undefined;
+  const narrowbandDefense =
+    device === "directional_narrowband_defense" ? status.directionalNarrowbandDefense : undefined;
+  const activeOutputs = narrowbandDefense
+    ? Array.from({ length: 15 }, (_, bit) => (narrowbandDefense.outputMask >> bit) & 1)
         .reduce((sum, value) => sum + value, 0)
     : 0;
   const metrics = receiver
@@ -29,23 +30,23 @@ export default function DeviceTelemetry({
         ["TX", receiver.sentFrames],
         ["IQ", `${(receiver.iqBytes / 1048576).toFixed(2)} MiB`],
       ]
-    : directed
+    : directionalDefense
       ? [
-          ["RX", directed.receivedFrames],
-          ["TX", directed.sentFrames],
-          [t("runtime.heartbeats"), directed.heartbeatCount],
+          ["RX", directionalDefense.receivedFrames],
+          ["TX", directionalDefense.sentFrames],
+          [t("runtime.heartbeats"), directionalDefense.heartbeatCount],
         ]
-      : relay
+      : narrowbandDefense
         ? [
-            ["RX", relay.receivedFrames],
-            ["TX", relay.sentFrames],
+            ["RX", narrowbandDefense.receivedFrames],
+            ["TX", narrowbandDefense.sentFrames],
             [t("runtime.outputs"), `${activeOutputs}/15`],
           ]
         : [[t("runtime.connections"), module?.connectionCount ?? 0]];
   const lastCommand =
-    receiver?.lastCommand ?? directed?.lastCommand ?? relay?.lastCommand;
+    receiver?.lastCommand ?? directionalDefense?.lastCommand ?? narrowbandDefense?.lastCommand;
   const lastError =
-    receiver?.lastError ?? directed?.lastError ?? relay?.lastError;
+    receiver?.lastError ?? directionalDefense?.lastError ?? narrowbandDefense?.lastError;
   const clients = module?.clientAddresses ?? [];
 
   return (
@@ -85,14 +86,14 @@ export default function DeviceTelemetry({
           </span>
         </div>
       )}
-      {directed && (
+      {directionalDefense && (
         <>
           <div className="telemetry-columns">
             <div>
               <h3>{t("runtime.wideband")}</h3>
               <div className="source-list">
-                {directed.signalSources?.map((source) => {
-                  const frequency = directed.widebandConfigs?.find(
+                {directionalDefense.signalSources?.map((source) => {
+                  const frequency = directionalDefense.widebandConfigs?.find(
                     (item) => item.address === source.address,
                   );
                   return (
@@ -116,16 +117,16 @@ export default function DeviceTelemetry({
               <dl className="ptz-values">
                 <div>
                   <dt>H</dt>
-                  <dd>{(directed.ptz?.horizontalAngle ?? 0).toFixed(2)}°</dd>
+                  <dd>{(directionalDefense.ptz?.horizontalAngle ?? 0).toFixed(2)}°</dd>
                 </div>
                 <div>
                   <dt>V</dt>
-                  <dd>{(directed.ptz?.pitchAngle ?? 0).toFixed(2)}°</dd>
+                  <dd>{(directionalDefense.ptz?.pitchAngle ?? 0).toFixed(2)}°</dd>
                 </div>
               </dl>
               <h3>{t("runtime.narrowband")}</h3>
               <div className="amp-list">
-                {directed.narrowbandAmps?.map((amp) => (
+                {directionalDefense.narrowbandAmps?.map((amp) => (
                   <span key={amp.address}>
                     <i
                       className={`state-dot state-${amp.enabled ? "connected" : "disabled"}`}
@@ -138,22 +139,22 @@ export default function DeviceTelemetry({
           </div>
         </>
       )}
-      {relay && (
-        <div className="relay16-board">
+      {narrowbandDefense && (
+        <div className="directional-narrowband-defense-board">
           {Array.from({ length: 5 }, (_, face) => (
-            <div className="relay16-face" key={face}>
+            <div className="directional-narrowband-defense-face" key={face}>
               <h3>{t("runtime.face", { number: face + 1 })}</h3>
-              <div className="relay16-outputs">
+              <div className="directional-narrowband-defense-outputs">
                 {["433/800/900 MHz", "1.2/1.5 GHz", "2.4/5.2/5.8 GHz"].map(
                   (band, group) => {
                     const channel = face * 3 + group + 1;
-                    const enabled = (relay.outputMask & (1 << (channel - 1))) !== 0;
+                    const enabled = (narrowbandDefense.outputMask & (1 << (channel - 1))) !== 0;
                     const state = t(
                       enabled ? "runtime.outputOn" : "runtime.outputOff",
                     );
                     return (
                       <span
-                        className="relay16-coil"
+                        className="directional-narrowband-defense-coil"
                         key={channel}
                         aria-label={`IO${channel}: ${state}`}
                       >
@@ -170,14 +171,14 @@ export default function DeviceTelemetry({
               </div>
             </div>
           ))}
-          <div className="relay16-summary">
+          <div className="directional-narrowband-defense-summary">
             <span>
               {t("runtime.reservedOutput")} · {t(
-                relay.outputMask & 0x8000 ? "runtime.outputOn" : "runtime.outputOff",
+                narrowbandDefense.outputMask & 0x8000 ? "runtime.outputOn" : "runtime.outputOff",
               )}
             </span>
             <code>
-              0x{relay.outputMask.toString(16).toUpperCase().padStart(4, "0")}
+              0x{narrowbandDefense.outputMask.toString(16).toUpperCase().padStart(4, "0")}
             </code>
           </div>
         </div>
@@ -186,9 +187,9 @@ export default function DeviceTelemetry({
         <div className="last-command">
           <span>{t("runtime.lastCommand")}</span>
           <code>{localizeCommand(lastCommand, t)}</code>
-          {directed?.lastCommandDetail && (
+          {directionalDefense?.lastCommandDetail && (
             <Collapse className="runtime-command-details" ghost size="small" items={[{
-              key: "details", label: t("app.details"), children: <pre>{directed.lastCommandDetail}</pre>,
+              key: "details", label: t("app.details"), children: <pre>{directionalDefense.lastCommandDetail}</pre>,
             }]} />
           )}
         </div>

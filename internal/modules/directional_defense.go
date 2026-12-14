@@ -19,33 +19,33 @@ import (
 	"virtual-device-ui/internal/protocol"
 )
 
-const directedStrikeMaxFrameSize = 4096
+const directionalDefenseMaxFrameSize = 4096
 
-var directedStrikeSourceAddresses = []byte{0x02, 0x03, 0x04, 0x05}
-var directedStrikeNarrowbandAddresses = []byte{0x01, 0x02, 0x03, 0x04, 0x05}
+var directionalDefenseSourceAddresses = []byte{0x02, 0x03, 0x04, 0x05}
+var directionalDefenseNarrowbandAddresses = []byte{0x01, 0x02, 0x03, 0x04, 0x05}
 
-// DirectedStrikeSourceStatus is one wideband signal source's live state.
-type DirectedStrikeSourceStatus struct {
+// DirectionalDefenseSourceStatus is one wideband signal source's live state.
+type DirectionalDefenseSourceStatus struct {
 	Address string `json:"address"`
 	Enabled bool   `json:"enabled"`
 }
 
-// DirectedStrikeFrequencyStatus is the last accepted frequency range for a source.
-type DirectedStrikeFrequencyStatus struct {
+// DirectionalDefenseFrequencyStatus is the last accepted frequency range for a source.
+type DirectionalDefenseFrequencyStatus struct {
 	Address       string `json:"address"`
 	StartFreqMHz  uint16 `json:"startFreqMHz"`
 	EndFreqMHz    uint16 `json:"endFreqMHz"`
 	LastUpdatedAt string `json:"lastUpdatedAt,omitempty"`
 }
 
-// DirectedStrikeAmpStatus is one narrowband amplifier's live state.
-type DirectedStrikeAmpStatus struct {
+// DirectionalDefenseAmpStatus is one narrowband amplifier's live state.
+type DirectionalDefenseAmpStatus struct {
 	Address string `json:"address"`
 	Enabled bool   `json:"enabled"`
 }
 
-// DirectedStrikePTZStatus is the simulated PTZ position and motion state.
-type DirectedStrikePTZStatus struct {
+// DirectionalDefensePTZStatus is the simulated PTZ position and motion state.
+type DirectionalDefensePTZStatus struct {
 	HorizontalAngle       float64 `json:"horizontalAngle"`
 	PitchAngle            float64 `json:"pitchAngle"`
 	Action                string  `json:"action,omitempty"`
@@ -56,39 +56,39 @@ type DirectedStrikePTZStatus struct {
 	PresetSaved           bool    `json:"presetSaved"`
 }
 
-// DirectedStrikeSnapshot is the operator-facing status of the simulator.
-type DirectedStrikeSnapshot struct {
-	Listening         bool                            `json:"listening"`
-	ListenAddress     string                          `json:"listenAddress"`
-	ActiveConnections int                             `json:"activeConnections"`
-	ClientAddresses   []string                        `json:"clientAddresses"`
-	HeartbeatCount    uint64                          `json:"heartbeatCount"`
-	ReceivedFrames    uint64                          `json:"receivedFrames"`
-	SentFrames        uint64                          `json:"sentFrames"`
-	LastCommand       string                          `json:"lastCommand,omitempty"`
-	LastCommandDetail string                          `json:"lastCommandDetail,omitempty"`
-	LastActivityAt    string                          `json:"lastActivityAt,omitempty"`
-	LastError         string                          `json:"lastError,omitempty"`
-	SignalSources     []DirectedStrikeSourceStatus    `json:"signalSources"`
-	WidebandConfigs   []DirectedStrikeFrequencyStatus `json:"widebandConfigs"`
-	NarrowbandAmps    []DirectedStrikeAmpStatus       `json:"narrowbandAmps"`
-	PTZ               DirectedStrikePTZStatus         `json:"ptz"`
+// DirectionalDefenseSnapshot is the operator-facing status of the simulator.
+type DirectionalDefenseSnapshot struct {
+	Listening         bool                                `json:"listening"`
+	ListenAddress     string                              `json:"listenAddress"`
+	ActiveConnections int                                 `json:"activeConnections"`
+	ClientAddresses   []string                            `json:"clientAddresses"`
+	HeartbeatCount    uint64                              `json:"heartbeatCount"`
+	ReceivedFrames    uint64                              `json:"receivedFrames"`
+	SentFrames        uint64                              `json:"sentFrames"`
+	LastCommand       string                              `json:"lastCommand,omitempty"`
+	LastCommandDetail string                              `json:"lastCommandDetail,omitempty"`
+	LastActivityAt    string                              `json:"lastActivityAt,omitempty"`
+	LastError         string                              `json:"lastError,omitempty"`
+	SignalSources     []DirectionalDefenseSourceStatus    `json:"signalSources"`
+	WidebandConfigs   []DirectionalDefenseFrequencyStatus `json:"widebandConfigs"`
+	NarrowbandAmps    []DirectionalDefenseAmpStatus       `json:"narrowbandAmps"`
+	PTZ               DirectionalDefensePTZStatus         `json:"ptz"`
 }
 
-// DirectedStrikeModule simulates the TCP server exposed by a directed-strike device.
-type DirectedStrikeModule interface {
+// DirectionalDefenseModule simulates the TCP server exposed by a directional defense device.
+type DirectionalDefenseModule interface {
 	Start()
 	Stop()
-	Snapshot() DirectedStrikeSnapshot
+	Snapshot() DirectionalDefenseSnapshot
 }
 
-type directedStrikeFrequency struct {
+type directionalDefenseFrequency struct {
 	startFreqMHz uint16
 	endFreqMHz   uint16
 	updatedAt    time.Time
 }
 
-type directedStrikePTZ struct {
+type directionalDefensePTZ struct {
 	horizontalAngle       float64
 	pitchAngle            float64
 	action                byte
@@ -106,7 +106,7 @@ type directedStrikePTZ struct {
 	motionUpdatedAt       time.Time
 }
 
-type directedStrike struct {
+type directionalDefense struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	listener      net.Listener
@@ -126,18 +126,18 @@ type directedStrike struct {
 	lastActivityAt    time.Time
 	lastError         string
 	signalSources     map[byte]bool
-	widebandConfigs   map[byte]directedStrikeFrequency
+	widebandConfigs   map[byte]directionalDefenseFrequency
 	ampAttenuations   map[byte]byte
 	narrowbandAmps    map[byte]bool
-	ptz               directedStrikePTZ
+	ptz               directionalDefensePTZ
 	random            *rand.Rand
 }
 
-// NewDirectedStrikeModule binds the listener before engine startup so address errors are immediate.
-func NewDirectedStrikeModule(listenAddress string, responseDelay time.Duration) (DirectedStrikeModule, error) {
+// NewDirectionalDefenseModule binds the listener before engine startup so address errors are immediate.
+func NewDirectionalDefenseModule(listenAddress string, responseDelay time.Duration) (DirectionalDefenseModule, error) {
 	listener, err := net.Listen("tcp", listenAddress)
 	if err != nil {
-		return nil, fmt.Errorf("listen for directed strike simulator on %s: %w", listenAddress, err)
+		return nil, fmt.Errorf("listen for directional defense simulator on %s: %w", listenAddress, err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -145,46 +145,46 @@ func NewDirectedStrikeModule(listenAddress string, responseDelay time.Duration) 
 	if _, requestedPort, splitErr := net.SplitHostPort(listenAddress); splitErr == nil && requestedPort == "0" {
 		displayAddress = listener.Addr().String()
 	}
-	module := &directedStrike{
+	module := &directionalDefense{
 		ctx:             ctx,
 		cancel:          cancel,
 		listener:        listener,
 		listenAddress:   displayAddress,
 		responseDelay:   responseDelay,
 		connections:     make(map[net.Conn]string),
-		signalSources:   make(map[byte]bool, len(directedStrikeSourceAddresses)),
-		widebandConfigs: make(map[byte]directedStrikeFrequency),
-		ampAttenuations: make(map[byte]byte, len(directedStrikeSourceAddresses)),
-		narrowbandAmps:  make(map[byte]bool, len(directedStrikeNarrowbandAddresses)),
+		signalSources:   make(map[byte]bool, len(directionalDefenseSourceAddresses)),
+		widebandConfigs: make(map[byte]directionalDefenseFrequency),
+		ampAttenuations: make(map[byte]byte, len(directionalDefenseSourceAddresses)),
+		narrowbandAmps:  make(map[byte]bool, len(directionalDefenseNarrowbandAddresses)),
 		random:          rand.New(rand.NewSource(time.Now().UnixNano())),
-		ptz: directedStrikePTZ{
+		ptz: directionalDefensePTZ{
 			locateHorizontalSpeed: 32,
 			locateVerticalSpeed:   34,
 			motionUpdatedAt:       time.Now(),
 		},
 	}
-	for _, address := range directedStrikeSourceAddresses {
+	for _, address := range directionalDefenseSourceAddresses {
 		module.signalSources[address] = false
 		module.ampAttenuations[address] = 0
 	}
-	for _, address := range directedStrikeNarrowbandAddresses {
+	for _, address := range directionalDefenseNarrowbandAddresses {
 		module.narrowbandAmps[address] = false
 	}
 	return module, nil
 }
 
-func (module *directedStrike) Start() {
+func (module *directionalDefense) Start() {
 	module.mu.Lock()
 	module.listening = true
 	module.mu.Unlock()
-	log.Printf("[定向打击] 模拟器开始监听 address=%s delay=%s", module.listenAddress, module.responseDelay)
+	log.Printf("[定向防御] 模拟器开始监听 address=%s delay=%s", module.listenAddress, module.responseDelay)
 
 	for {
 		connection, err := module.listener.Accept()
 		if err != nil {
 			if module.ctx.Err() == nil {
-				module.recordError(fmt.Errorf("accept directed strike client: %w", err))
-				log.Printf("[定向打击] 接收客户端失败 error=%v", err)
+				module.recordError(fmt.Errorf("accept directional defense client: %w", err))
+				log.Printf("[定向防御] 接收客户端失败 error=%v", err)
 			}
 			break
 		}
@@ -203,14 +203,14 @@ func (module *directedStrike) Start() {
 	module.mu.Lock()
 	module.listening = false
 	module.mu.Unlock()
-	log.Printf("[定向打击] 模拟器已停止")
+	log.Printf("[定向防御] 模拟器已停止")
 }
 
-func (module *directedStrike) Stop() {
+func (module *directionalDefense) Stop() {
 	module.stopOnce.Do(func() {
 		module.cancel()
 		if err := module.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			log.Printf("[定向打击] 关闭监听失败 error=%v", err)
+			log.Printf("[定向防御] 关闭监听失败 error=%v", err)
 		}
 
 		module.mu.Lock()
@@ -221,13 +221,13 @@ func (module *directedStrike) Stop() {
 		module.mu.Unlock()
 		for _, connection := range connections {
 			if err := connection.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-				log.Printf("[定向打击] 关闭客户端连接失败 remote=%s error=%v", connection.RemoteAddr(), err)
+				log.Printf("[定向防御] 关闭客户端连接失败 remote=%s error=%v", connection.RemoteAddr(), err)
 			}
 		}
 	})
 }
 
-func (module *directedStrike) registerConnection(connection net.Conn) bool {
+func (module *directionalDefense) registerConnection(connection net.Conn) bool {
 	remoteAddress := connection.RemoteAddr().String()
 	module.mu.Lock()
 	if module.ctx.Err() != nil {
@@ -238,23 +238,23 @@ func (module *directedStrike) registerConnection(connection net.Conn) bool {
 	module.connections[connection] = remoteAddress
 	module.lastActivityAt = time.Now()
 	module.mu.Unlock()
-	log.Printf("[定向打击] 客户端已连接 remote=%s", remoteAddress)
+	log.Printf("[定向防御] 客户端已连接 remote=%s", remoteAddress)
 	return true
 }
 
-func (module *directedStrike) unregisterConnection(connection net.Conn) {
+func (module *directionalDefense) unregisterConnection(connection net.Conn) {
 	remoteAddress := connection.RemoteAddr().String()
 	module.mu.Lock()
 	delete(module.connections, connection)
 	module.lastActivityAt = time.Now()
 	module.mu.Unlock()
 	if err := connection.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		log.Printf("[定向打击] 关闭客户端连接失败 remote=%s error=%v", remoteAddress, err)
+		log.Printf("[定向防御] 关闭客户端连接失败 remote=%s error=%v", remoteAddress, err)
 	}
-	log.Printf("[定向打击] 客户端已断开 remote=%s", remoteAddress)
+	log.Printf("[定向防御] 客户端已断开 remote=%s", remoteAddress)
 }
 
-func (module *directedStrike) handleConnection(connection net.Conn) {
+func (module *directionalDefense) handleConnection(connection net.Conn) {
 	defer module.unregisterConnection(connection)
 	remoteAddress := connection.RemoteAddr().String()
 	reader := bufio.NewReader(connection)
@@ -266,21 +266,21 @@ func (module *directedStrike) handleConnection(connection net.Conn) {
 		default:
 		}
 
-		raw, err := readDirectedStrikeFrame(reader)
+		raw, err := readDirectionalDefenseFrame(reader)
 		if err != nil {
 			if module.ctx.Err() != nil || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 				return
 			}
-			module.recordError(fmt.Errorf("read directed strike frame from %s: %w", remoteAddress, err))
-			log.Printf("[定向打击] 读取报文失败 remote=%s error=%v", remoteAddress, err)
+			module.recordError(fmt.Errorf("read directional defense frame from %s: %w", remoteAddress, err))
+			log.Printf("[定向防御] 读取报文失败 remote=%s error=%v", remoteAddress, err)
 			return
 		}
 
-		log.Printf("[定向打击] RX remote=%s frame=%s", remoteAddress, formatDirectedStrikeHex(raw))
-		frame, err := protocol.ParseDirectedStrikeFrame(raw)
+		log.Printf("[定向防御] RX remote=%s frame=%s", remoteAddress, formatDirectionalDefenseHex(raw))
+		frame, err := protocol.ParseDirectionalDefenseFrame(raw)
 		if err != nil {
 			module.recordReceivedFrame(err)
-			log.Printf("[定向打击] 解析报文失败 remote=%s error=%v", remoteAddress, err)
+			log.Printf("[定向防御] 解析报文失败 remote=%s error=%v", remoteAddress, err)
 			continue
 		}
 
@@ -288,7 +288,7 @@ func (module *directedStrike) handleConnection(connection net.Conn) {
 		responses, err := module.handleFrame(frame)
 		if err != nil {
 			module.recordError(err)
-			log.Printf("[定向打击] 处理命令失败 remote=%s command=0x%02X error=%v", remoteAddress, frame.Command, err)
+			log.Printf("[定向防御] 处理命令失败 remote=%s command=0x%02X error=%v", remoteAddress, frame.Command, err)
 			continue
 		}
 
@@ -297,17 +297,17 @@ func (module *directedStrike) handleConnection(connection net.Conn) {
 				return
 			}
 			if _, err := connection.Write(response); err != nil {
-				module.recordError(fmt.Errorf("write directed strike response to %s: %w", remoteAddress, err))
-				log.Printf("[定向打击] 发送回执失败 remote=%s error=%v", remoteAddress, err)
+				module.recordError(fmt.Errorf("write directional defense response to %s: %w", remoteAddress, err))
+				log.Printf("[定向防御] 发送回执失败 remote=%s error=%v", remoteAddress, err)
 				return
 			}
 			module.recordSentFrame()
-			log.Printf("[定向打击] TX remote=%s frame=%s", remoteAddress, formatDirectedStrikeHex(response))
+			log.Printf("[定向防御] TX remote=%s frame=%s", remoteAddress, formatDirectionalDefenseHex(response))
 		}
 	}
 }
 
-func (module *directedStrike) waitResponseDelay() error {
+func (module *directionalDefense) waitResponseDelay() error {
 	if module.responseDelay <= 0 {
 		return nil
 	}
@@ -321,32 +321,32 @@ func (module *directedStrike) waitResponseDelay() error {
 	}
 }
 
-func readDirectedStrikeFrame(reader *bufio.Reader) ([]byte, error) {
+func readDirectionalDefenseFrame(reader *bufio.Reader) ([]byte, error) {
 	for {
 		value, err := reader.ReadByte()
 		if err != nil {
 			return nil, err
 		}
-		if value != protocol.DirectedFrameStart {
+		if value != protocol.DirectionalDefenseFrameStart {
 			continue
 		}
 
 		frame := []byte{value}
-		for len(frame) <= directedStrikeMaxFrameSize {
+		for len(frame) <= directionalDefenseMaxFrameSize {
 			next, err := reader.ReadByte()
 			if err != nil {
 				return nil, err
 			}
 			frame = append(frame, next)
-			if next == protocol.DirectedFrameEnd && protocol.IsDirectedStrikeFrameComplete(frame) {
+			if next == protocol.DirectionalDefenseFrameEnd && protocol.IsDirectionalDefenseFrameComplete(frame) {
 				return frame, nil
 			}
 		}
-		return nil, fmt.Errorf("directed strike frame exceeds %d bytes", directedStrikeMaxFrameSize)
+		return nil, fmt.Errorf("directional defense frame exceeds %d bytes", directionalDefenseMaxFrameSize)
 	}
 }
 
-func (module *directedStrike) recordReceivedFrame(err error) {
+func (module *directionalDefense) recordReceivedFrame(err error) {
 	module.mu.Lock()
 	defer module.mu.Unlock()
 	module.receivedFrames++
@@ -356,28 +356,28 @@ func (module *directedStrike) recordReceivedFrame(err error) {
 	}
 }
 
-func (module *directedStrike) recordSentFrame() {
+func (module *directionalDefense) recordSentFrame() {
 	module.mu.Lock()
 	defer module.mu.Unlock()
 	module.sentFrames++
 	module.lastActivityAt = time.Now()
 }
 
-func (module *directedStrike) recordError(err error) {
+func (module *directionalDefense) recordError(err error) {
 	module.mu.Lock()
 	defer module.mu.Unlock()
 	module.lastError = err.Error()
 	module.lastActivityAt = time.Now()
 }
 
-func (module *directedStrike) handleFrame(frame protocol.DirectedStrikeFrame) ([][]byte, error) {
+func (module *directionalDefense) handleFrame(frame protocol.DirectionalDefenseFrame) ([][]byte, error) {
 	module.mu.Lock()
 	defer module.mu.Unlock()
 
 	now := time.Now()
 	module.advancePTZLocked(now)
 	module.lastActivityAt = now
-	module.lastCommand = directedStrikeCommandName(frame.Command)
+	module.lastCommand = directionalDefenseCommandName(frame.Command)
 	module.lastCommandDetail = ""
 	module.lastError = ""
 
@@ -387,84 +387,84 @@ func (module *directedStrike) handleFrame(frame protocol.DirectedStrikeFrame) ([
 	shouldRespond := true
 
 	switch frame.Command {
-	case protocol.DirectedCmdHeartbeat:
+	case protocol.DirectionalDefenseCmdHeartbeat:
 		module.heartbeatCount++
-		module.lastCommandDetail = fmt.Sprintf("第 %d 次心跳，设备地址 %s", module.heartbeatCount, formatDirectedStrikeAddress(frame.DeviceAddr))
-	case protocol.DirectedCmdAmpStatusQuery:
+		module.lastCommandDetail = fmt.Sprintf("第 %d 次心跳，设备地址 %s", module.heartbeatCount, formatDirectionalDefenseAddress(frame.DeviceAddr))
+	case protocol.DirectionalDefenseCmdAmpStatusQuery:
 		responseData = module.ampStatusPayloadLocked(frame.DeviceAddr)
-		module.lastCommandDetail = fmt.Sprintf("查询 %s 功放状态", formatDirectedStrikeAddress(frame.DeviceAddr))
-	case protocol.DirectedCmdAmpAttenuation:
+		module.lastCommandDetail = fmt.Sprintf("查询 %s 功放状态", formatDirectionalDefenseAddress(frame.DeviceAddr))
+	case protocol.DirectionalDefenseCmdAmpAttenuation:
 		data, detail, err := module.handleAttenuationLocked(frame)
 		if err != nil {
 			return nil, err
 		}
 		responseData = data
 		module.lastCommandDetail = detail
-	case protocol.DirectedCmdSignalSource:
+	case protocol.DirectionalDefenseCmdSignalSource:
 		data, detail, err := module.handleSignalSourceLocked(frame.Data)
 		if err != nil {
 			return nil, err
 		}
 		responseData = data
 		module.lastCommandDetail = detail
-	case protocol.DirectedCmdWriteFrequency:
+	case protocol.DirectionalDefenseCmdWriteFrequency:
 		response, detail, err := module.handleFrequencyLocked(frame, now)
 		if err != nil {
 			return nil, err
 		}
 		responses = append(responses, response)
 		module.lastCommandDetail = detail
-	case protocol.DirectedCmdNarrowbandAmpEnable:
+	case protocol.DirectionalDefenseCmdNarrowbandAmpEnable:
 		detail, err := module.handleNarrowbandLocked(frame.Data)
 		if err != nil {
 			return nil, err
 		}
 		module.lastCommandDetail = detail
-	case protocol.DirectedCmdPTZStop, protocol.DirectedCmdPTZUp, protocol.DirectedCmdPTZDown, protocol.DirectedCmdPTZLeft, protocol.DirectedCmdPTZRight:
+	case protocol.DirectionalDefenseCmdPTZStop, protocol.DirectionalDefenseCmdPTZUp, protocol.DirectionalDefenseCmdPTZDown, protocol.DirectionalDefenseCmdPTZLeft, protocol.DirectionalDefenseCmdPTZRight:
 		detail, err := module.handlePTZMotionLocked(frame, now)
 		if err != nil {
 			return nil, err
 		}
 		module.lastCommandDetail = detail
 		shouldRespond = false
-	case protocol.DirectedCmdPTZSetPreset0:
+	case protocol.DirectionalDefenseCmdPTZSetPreset0:
 		module.ptz.presetSaved = true
 		module.ptz.presetHorizontal = module.ptz.horizontalAngle
 		module.ptz.presetPitch = module.ptz.pitchAngle
 		module.lastCommandDetail = fmt.Sprintf("保存预置位：水平 %.2f° / 俯仰 %.2f°", module.ptz.horizontalAngle, module.ptz.pitchAngle)
 		shouldRespond = false
-	case protocol.DirectedCmdPTZHorizontalLocate:
+	case protocol.DirectionalDefenseCmdPTZHorizontalLocate:
 		if len(frame.Data) < 2 {
 			return nil, errors.New("horizontal PTZ locate payload is too short")
 		}
 		target := float64(binary.BigEndian.Uint16(frame.Data[:2])) / 100
 		module.ptz.action = 0
 		module.ptz.horizontalLocate = true
-		module.ptz.horizontalTarget = normalizeDirectedStrikeHorizontal(target)
+		module.ptz.horizontalTarget = normalizeDirectionalDefenseHorizontal(target)
 		module.ptz.motionUpdatedAt = now
 		module.lastCommandDetail = fmt.Sprintf("水平定位至 %.2f°", target)
 		shouldRespond = false
-	case protocol.DirectedCmdPTZPitchLocate:
+	case protocol.DirectionalDefenseCmdPTZPitchLocate:
 		if len(frame.Data) < 2 {
 			return nil, errors.New("pitch PTZ locate payload is too short")
 		}
-		target := decodeDirectedStrikePitch(binary.BigEndian.Uint16(frame.Data[:2]))
+		target := decodeDirectionalDefensePitch(binary.BigEndian.Uint16(frame.Data[:2]))
 		module.ptz.action = 0
 		module.ptz.pitchLocate = true
-		module.ptz.pitchTarget = clampDirectedStrikePitch(target)
+		module.ptz.pitchTarget = clampDirectionalDefensePitch(target)
 		module.ptz.motionUpdatedAt = now
 		module.lastCommandDetail = fmt.Sprintf("俯仰定位至 %.2f°", target)
 		shouldRespond = false
-	case protocol.DirectedCmdPTZHorizontalQuery:
-		responseCommand = protocol.DirectedCmdPTZHorizontalResponse
+	case protocol.DirectionalDefenseCmdPTZHorizontalQuery:
+		responseCommand = protocol.DirectionalDefenseCmdPTZHorizontalResponse
 		responseData = make([]byte, 2)
-		binary.BigEndian.PutUint16(responseData, uint16(math.Round(normalizeDirectedStrikeHorizontal(module.ptz.horizontalAngle)*100)))
+		binary.BigEndian.PutUint16(responseData, uint16(math.Round(normalizeDirectionalDefenseHorizontal(module.ptz.horizontalAngle)*100)))
 		module.lastCommandDetail = fmt.Sprintf("当前水平角 %.2f°", module.ptz.horizontalAngle)
-	case protocol.DirectedCmdPTZPitchQuery:
-		responseCommand = protocol.DirectedCmdPTZPitchResponse
-		responseData = encodeDirectedStrikePitch(module.ptz.pitchAngle)
+	case protocol.DirectionalDefenseCmdPTZPitchQuery:
+		responseCommand = protocol.DirectionalDefenseCmdPTZPitchResponse
+		responseData = encodeDirectionalDefensePitch(module.ptz.pitchAngle)
 		module.lastCommandDetail = fmt.Sprintf("当前俯仰角 %.2f°", module.ptz.pitchAngle)
-	case protocol.DirectedCmdPTZSpeedSet:
+	case protocol.DirectionalDefenseCmdPTZSpeedSet:
 		if len(frame.Data) < 2 {
 			return nil, errors.New("PTZ speed payload is too short")
 		}
@@ -472,28 +472,28 @@ func (module *directedStrike) handleFrame(frame protocol.DirectedStrikeFrame) ([
 		module.ptz.locateVerticalSpeed = frame.Data[1]
 		module.lastCommandDetail = fmt.Sprintf("定位速度 H%d / V%d", frame.Data[0], frame.Data[1])
 		shouldRespond = false
-	case protocol.DirectedCmdPTZSpeedQuery:
+	case protocol.DirectionalDefenseCmdPTZSpeedQuery:
 		responseData = []byte{module.ptz.locateHorizontalSpeed, module.ptz.locateVerticalSpeed}
 		module.lastCommandDetail = fmt.Sprintf("当前定位速度 H%d / V%d", responseData[0], responseData[1])
 	default:
-		return nil, fmt.Errorf("unsupported directed strike command: 0x%02X", frame.Command)
+		return nil, fmt.Errorf("unsupported directional defense command: 0x%02X", frame.Command)
 	}
 
 	if !shouldRespond {
 		return nil, nil
 	}
 	if len(responses) == 0 {
-		responses = append(responses, protocol.BuildDirectedStrikeResponse(frame.DeviceAddr, responseCommand, protocol.DirectedResponseSuccess, responseData))
+		responses = append(responses, protocol.BuildDirectionalDefenseResponse(frame.DeviceAddr, responseCommand, protocol.DirectionalDefenseResponseSuccess, responseData))
 	}
 	return responses, nil
 }
 
-func (module *directedStrike) handleAttenuationLocked(frame protocol.DirectedStrikeFrame) ([]byte, string, error) {
+func (module *directionalDefense) handleAttenuationLocked(frame protocol.DirectionalDefenseFrame) ([]byte, string, error) {
 	if len(frame.Data) != 3 {
 		return nil, "", errors.New("invalid amplifier attenuation payload length")
 	}
 	address := frame.Data[1]
-	if !isDirectedStrikeSourceAddress(address) {
+	if !isDirectionalDefenseSourceAddress(address) {
 		return nil, "", fmt.Errorf("unsupported attenuation source address: 0x%02X", address)
 	}
 	if address != frame.DeviceAddr {
@@ -503,24 +503,24 @@ func (module *directedStrike) handleAttenuationLocked(frame protocol.DirectedStr
 	switch frame.Data[0] {
 	case 0x00:
 		attenuation := module.ampAttenuations[address]
-		return []byte{0x00, attenuation}, fmt.Sprintf("读取 %s 功放 ATT=%d", formatDirectedStrikeAddress(address), attenuation), nil
-	case protocol.DirectedOperationPowerRetain:
+		return []byte{0x00, attenuation}, fmt.Sprintf("读取 %s 功放 ATT=%d", formatDirectionalDefenseAddress(address), attenuation), nil
+	case protocol.DirectionalDefenseOperationPowerRetain:
 		attenuation := frame.Data[2]
 		if attenuation > 10 {
 			return nil, "", fmt.Errorf("amplifier attenuation must be between 0 and 10: %d", attenuation)
 		}
 		module.ampAttenuations[address] = attenuation
-		return []byte{address, attenuation}, fmt.Sprintf("写入并保存 %s 功放 ATT=%d", formatDirectedStrikeAddress(address), attenuation), nil
+		return []byte{address, attenuation}, fmt.Sprintf("写入并保存 %s 功放 ATT=%d", formatDirectionalDefenseAddress(address), attenuation), nil
 	default:
 		return nil, "", fmt.Errorf("unsupported amplifier attenuation operation: 0x%02X", frame.Data[0])
 	}
 }
 
-func (module *directedStrike) handleSignalSourceLocked(data []byte) ([]byte, string, error) {
+func (module *directionalDefense) handleSignalSourceLocked(data []byte) ([]byte, string, error) {
 	if len(data) < 3 || (len(data)-1)%2 != 0 {
 		return nil, "", errors.New("invalid signal source payload length")
 	}
-	if data[0] != protocol.DirectedOperationPowerLoss {
+	if data[0] != protocol.DirectionalDefenseOperationPowerLoss {
 		return nil, "", fmt.Errorf("unsupported signal source operation: 0x%02X", data[0])
 	}
 
@@ -529,28 +529,28 @@ func (module *directedStrike) handleSignalSourceLocked(data []byte) ([]byte, str
 	details := make([]string, 0, (len(data)-1)/2)
 	for index := 1; index < len(data); index += 2 {
 		address := data[index]
-		if !isDirectedStrikeSourceAddress(address) {
+		if !isDirectionalDefenseSourceAddress(address) {
 			return nil, "", fmt.Errorf("unsupported signal source address: 0x%02X", address)
 		}
-		if data[index+1] != 0x00 && data[index+1] != protocol.DirectedSwitchOn {
+		if data[index+1] != 0x00 && data[index+1] != protocol.DirectionalDefenseSwitchOn {
 			return nil, "", fmt.Errorf("invalid signal source switch value: 0x%02X", data[index+1])
 		}
-		enabled := data[index+1] == protocol.DirectedSwitchOn
+		enabled := data[index+1] == protocol.DirectionalDefenseSwitchOn
 		module.signalSources[address] = enabled
 		response[index] = address
-		response[index+1] = protocol.DirectedResponseSuccess
-		details = append(details, fmt.Sprintf("%s %s", formatDirectedStrikeAddress(address), directedStrikeOnOff(enabled)))
+		response[index+1] = protocol.DirectionalDefenseResponseSuccess
+		details = append(details, fmt.Sprintf("%s %s", formatDirectionalDefenseAddress(address), directionalDefenseOnOff(enabled)))
 	}
 	return response, strings.Join(details, "，"), nil
 }
 
-func (module *directedStrike) handleFrequencyLocked(frame protocol.DirectedStrikeFrame, now time.Time) ([]byte, string, error) {
+func (module *directionalDefense) handleFrequencyLocked(frame protocol.DirectionalDefenseFrame, now time.Time) ([]byte, string, error) {
 	if len(frame.Data) < 1 {
 		return nil, "", errors.New("frequency payload is empty")
 	}
 
 	switch frame.Data[0] {
-	case protocol.DirectedOperationPowerRetain:
+	case protocol.DirectionalDefenseOperationPowerRetain:
 		if len(frame.Data) < 6 || (len(frame.Data)-1)%5 != 0 {
 			return nil, "", errors.New("invalid frequency write payload length")
 		}
@@ -561,17 +561,17 @@ func (module *directedStrike) handleFrequencyLocked(frame protocol.DirectedStrik
 		for index := 0; index < count; index++ {
 			offset := 1 + index*5
 			address := frame.Data[offset]
-			if !isDirectedStrikeSourceAddress(address) {
+			if !isDirectionalDefenseSourceAddress(address) {
 				return nil, "", fmt.Errorf("unsupported frequency source address: 0x%02X", address)
 			}
-			startFrequency := decodeDirectedStrikeFrequency(address, binary.BigEndian.Uint16(frame.Data[offset+1:offset+3]))
-			endFrequency := decodeDirectedStrikeFrequency(address, binary.BigEndian.Uint16(frame.Data[offset+3:offset+5]))
-			module.widebandConfigs[address] = directedStrikeFrequency{startFreqMHz: startFrequency, endFreqMHz: endFrequency, updatedAt: now}
+			startFrequency := decodeDirectionalDefenseFrequency(address, binary.BigEndian.Uint16(frame.Data[offset+1:offset+3]))
+			endFrequency := decodeDirectionalDefenseFrequency(address, binary.BigEndian.Uint16(frame.Data[offset+3:offset+5]))
+			module.widebandConfigs[address] = directionalDefenseFrequency{startFreqMHz: startFrequency, endFreqMHz: endFrequency, updatedAt: now}
 			response[1+index*2] = address
-			response[2+index*2] = protocol.DirectedResponseSuccess
-			details = append(details, fmt.Sprintf("%s %d-%dMHz", formatDirectedStrikeAddress(address), startFrequency, endFrequency))
+			response[2+index*2] = protocol.DirectionalDefenseResponseSuccess
+			details = append(details, fmt.Sprintf("%s %d-%dMHz", formatDirectionalDefenseAddress(address), startFrequency, endFrequency))
 		}
-		return protocol.BuildDirectedStrikeResponse(frame.DeviceAddr, frame.Command, protocol.DirectedResponseSuccess, response), strings.Join(details, "，"), nil
+		return protocol.BuildDirectionalDefenseResponse(frame.DeviceAddr, frame.Command, protocol.DirectionalDefenseResponseSuccess, response), strings.Join(details, "，"), nil
 	case 0x00:
 		if len(frame.Data) != 6 {
 			return nil, "", errors.New("invalid frequency query payload length")
@@ -580,22 +580,22 @@ func (module *directedStrike) handleFrequencyLocked(frame protocol.DirectedStrik
 		if frame.Data[1] != 0x00 {
 			address = frame.Data[1]
 		}
-		if !isDirectedStrikeSourceAddress(address) {
+		if !isDirectionalDefenseSourceAddress(address) {
 			return nil, "", fmt.Errorf("unsupported frequency query address: 0x%02X", address)
 		}
 		frequency := module.widebandConfigs[address]
 		responseData := make([]byte, 5)
-		binary.BigEndian.PutUint16(responseData[1:3], encodeDirectedStrikeFrequency(address, frequency.startFreqMHz))
-		binary.BigEndian.PutUint16(responseData[3:5], encodeDirectedStrikeFrequency(address, frequency.endFreqMHz))
-		response := protocol.BuildDirectedStrikeResponse(address, frame.Command, protocol.DirectedResponseSuccess, responseData)
-		return response, fmt.Sprintf("查询 %s：%d-%dMHz", formatDirectedStrikeAddress(address), frequency.startFreqMHz, frequency.endFreqMHz), nil
+		binary.BigEndian.PutUint16(responseData[1:3], encodeDirectionalDefenseFrequency(address, frequency.startFreqMHz))
+		binary.BigEndian.PutUint16(responseData[3:5], encodeDirectionalDefenseFrequency(address, frequency.endFreqMHz))
+		response := protocol.BuildDirectionalDefenseResponse(address, frame.Command, protocol.DirectionalDefenseResponseSuccess, responseData)
+		return response, fmt.Sprintf("查询 %s：%d-%dMHz", formatDirectionalDefenseAddress(address), frequency.startFreqMHz, frequency.endFreqMHz), nil
 	default:
 		return nil, "", fmt.Errorf("unsupported frequency operation: 0x%02X", frame.Data[0])
 	}
 }
 
-func (module *directedStrike) handleNarrowbandLocked(data []byte) (string, error) {
-	if len(data) < 2 || data[0] != protocol.DirectedOperationPowerRetain {
+func (module *directionalDefense) handleNarrowbandLocked(data []byte) (string, error) {
+	if len(data) < 2 || data[0] != protocol.DirectionalDefenseOperationPowerRetain {
 		return "", errors.New("invalid narrowband amplifier payload")
 	}
 	count := int(data[1])
@@ -607,24 +607,24 @@ func (module *directedStrike) handleNarrowbandLocked(data []byte) (string, error
 	for index := 0; index < count; index++ {
 		offset := 2 + index*2
 		address := data[offset]
-		if !isDirectedStrikeNarrowbandAddress(address) {
+		if !isDirectionalDefenseNarrowbandAddress(address) {
 			return "", fmt.Errorf("unsupported narrowband amplifier address: 0x%02X", address)
 		}
-		enabled := data[offset+1] == protocol.DirectedSwitchOn
+		enabled := data[offset+1] == protocol.DirectionalDefenseSwitchOn
 		module.narrowbandAmps[address] = enabled
-		details = append(details, fmt.Sprintf("%s %s", formatDirectedStrikeAddress(address), directedStrikeOnOff(enabled)))
+		details = append(details, fmt.Sprintf("%s %s", formatDirectionalDefenseAddress(address), directionalDefenseOnOff(enabled)))
 	}
 	return strings.Join(details, "，"), nil
 }
 
-func (module *directedStrike) handlePTZMotionLocked(frame protocol.DirectedStrikeFrame, now time.Time) (string, error) {
+func (module *directionalDefense) handlePTZMotionLocked(frame protocol.DirectionalDefenseFrame, now time.Time) (string, error) {
 	if len(frame.Data) < 2 {
 		return "", errors.New("PTZ control payload is too short")
 	}
 	module.ptz.motionUpdatedAt = now
 	module.ptz.horizontalLocate = false
 	module.ptz.pitchLocate = false
-	if frame.Command == protocol.DirectedCmdPTZStop {
+	if frame.Command == protocol.DirectionalDefenseCmdPTZStop {
 		module.ptz.action = 0
 		module.ptz.horizontalSpeed = 0
 		module.ptz.verticalSpeed = 0
@@ -633,10 +633,10 @@ func (module *directedStrike) handlePTZMotionLocked(frame protocol.DirectedStrik
 	module.ptz.action = frame.Command
 	module.ptz.horizontalSpeed = uint16(frame.Data[0])
 	module.ptz.verticalSpeed = uint16(frame.Data[1])
-	return fmt.Sprintf("%s，速度 H%d / V%d", directedStrikePTZAction(frame.Command), frame.Data[0], frame.Data[1]), nil
+	return fmt.Sprintf("%s，速度 H%d / V%d", directionalDefensePTZAction(frame.Command), frame.Data[0], frame.Data[1]), nil
 }
 
-func (module *directedStrike) ampStatusPayloadLocked(address byte) []byte {
+func (module *directionalDefense) ampStatusPayloadLocked(address byte) []byte {
 	enabled := module.signalSources[address]
 	temperature := module.randomRangeLocked(25, 45)
 	voltage := module.randomRangeLocked(26800, 28200)
@@ -648,9 +648,9 @@ func (module *directedStrike) ampStatusPayloadLocked(address byte) []byte {
 		voltage = module.randomRangeLocked(27200, 28900)
 		current = module.randomRangeLocked(5000, 9000)
 		power = module.randomRangeLocked(180, 320)
-		faultOptions := []byte{0, 0, 0, protocol.DirectedAmpFaultOverTemperature, protocol.DirectedAmpFaultStandingWave, protocol.DirectedAmpFaultCommunicationLost}
+		faultOptions := []byte{0, 0, 0, protocol.DirectionalDefenseAmpFaultOverTemperature, protocol.DirectionalDefenseAmpFaultStandingWave, protocol.DirectionalDefenseAmpFaultCommunicationLost}
 		fault = faultOptions[module.random.Intn(len(faultOptions))]
-		if fault&protocol.DirectedAmpFaultOverTemperature != 0 {
+		if fault&protocol.DirectionalDefenseAmpFaultOverTemperature != 0 {
 			temperature = module.randomRangeLocked(70, 95)
 		}
 	}
@@ -658,7 +658,7 @@ func (module *directedStrike) ampStatusPayloadLocked(address byte) []byte {
 	payload := make([]byte, 20)
 	payload[0] = byte(module.heartbeatCount)
 	if enabled {
-		payload[1] = protocol.DirectedSwitchOn
+		payload[1] = protocol.DirectionalDefenseSwitchOn
 	}
 	payload[2] = fault
 	payload[3] = byte(temperature)
@@ -669,14 +669,14 @@ func (module *directedStrike) ampStatusPayloadLocked(address byte) []byte {
 	return payload
 }
 
-func (module *directedStrike) randomRangeLocked(minimum, maximum int) int {
+func (module *directionalDefense) randomRangeLocked(minimum, maximum int) int {
 	if maximum <= minimum {
 		return minimum
 	}
 	return minimum + module.random.Intn(maximum-minimum+1)
 }
 
-func (module *directedStrike) advancePTZLocked(now time.Time) {
+func (module *directionalDefense) advancePTZLocked(now time.Time) {
 	if module.ptz.motionUpdatedAt.IsZero() || !now.After(module.ptz.motionUpdatedAt) {
 		module.ptz.motionUpdatedAt = now
 		return
@@ -686,24 +686,24 @@ func (module *directedStrike) advancePTZLocked(now time.Time) {
 	verticalStep := deltaSeconds * float64(module.ptz.verticalSpeed) / 4
 
 	switch module.ptz.action {
-	case protocol.DirectedCmdPTZLeft:
-		module.ptz.horizontalAngle = normalizeDirectedStrikeHorizontal(module.ptz.horizontalAngle - horizontalStep)
-	case protocol.DirectedCmdPTZRight:
-		module.ptz.horizontalAngle = normalizeDirectedStrikeHorizontal(module.ptz.horizontalAngle + horizontalStep)
-	case protocol.DirectedCmdPTZUp:
-		module.ptz.pitchAngle = clampDirectedStrikePitch(module.ptz.pitchAngle + verticalStep)
-	case protocol.DirectedCmdPTZDown:
-		module.ptz.pitchAngle = clampDirectedStrikePitch(module.ptz.pitchAngle - verticalStep)
+	case protocol.DirectionalDefenseCmdPTZLeft:
+		module.ptz.horizontalAngle = normalizeDirectionalDefenseHorizontal(module.ptz.horizontalAngle - horizontalStep)
+	case protocol.DirectionalDefenseCmdPTZRight:
+		module.ptz.horizontalAngle = normalizeDirectionalDefenseHorizontal(module.ptz.horizontalAngle + horizontalStep)
+	case protocol.DirectionalDefenseCmdPTZUp:
+		module.ptz.pitchAngle = clampDirectionalDefensePitch(module.ptz.pitchAngle + verticalStep)
+	case protocol.DirectionalDefenseCmdPTZDown:
+		module.ptz.pitchAngle = clampDirectionalDefensePitch(module.ptz.pitchAngle - verticalStep)
 	}
 	if module.ptz.horizontalLocate {
-		module.ptz.horizontalAngle, module.ptz.horizontalLocate = moveDirectedStrikeHorizontal(
+		module.ptz.horizontalAngle, module.ptz.horizontalLocate = moveDirectionalDefenseHorizontal(
 			module.ptz.horizontalAngle,
 			module.ptz.horizontalTarget,
 			deltaSeconds*float64(module.ptz.locateHorizontalSpeed)/4,
 		)
 	}
 	if module.ptz.pitchLocate {
-		module.ptz.pitchAngle, module.ptz.pitchLocate = moveDirectedStrikePitch(
+		module.ptz.pitchAngle, module.ptz.pitchLocate = moveDirectionalDefensePitch(
 			module.ptz.pitchAngle,
 			module.ptz.pitchTarget,
 			deltaSeconds*float64(module.ptz.locateVerticalSpeed)/4,
@@ -712,7 +712,7 @@ func (module *directedStrike) advancePTZLocked(now time.Time) {
 	module.ptz.motionUpdatedAt = now
 }
 
-func (module *directedStrike) Snapshot() DirectedStrikeSnapshot {
+func (module *directionalDefense) Snapshot() DirectionalDefenseSnapshot {
 	module.mu.Lock()
 	defer module.mu.Unlock()
 	module.advancePTZLocked(time.Now())
@@ -723,16 +723,16 @@ func (module *directedStrike) Snapshot() DirectedStrikeSnapshot {
 	}
 	sort.Strings(clients)
 
-	sources := make([]DirectedStrikeSourceStatus, 0, len(module.signalSources))
+	sources := make([]DirectionalDefenseSourceStatus, 0, len(module.signalSources))
 	for address, enabled := range module.signalSources {
-		sources = append(sources, DirectedStrikeSourceStatus{Address: formatDirectedStrikeAddress(address), Enabled: enabled})
+		sources = append(sources, DirectionalDefenseSourceStatus{Address: formatDirectionalDefenseAddress(address), Enabled: enabled})
 	}
 	sort.Slice(sources, func(left, right int) bool { return sources[left].Address < sources[right].Address })
 
-	frequencies := make([]DirectedStrikeFrequencyStatus, 0, len(module.widebandConfigs))
+	frequencies := make([]DirectionalDefenseFrequencyStatus, 0, len(module.widebandConfigs))
 	for address, frequency := range module.widebandConfigs {
-		frequencies = append(frequencies, DirectedStrikeFrequencyStatus{
-			Address:       formatDirectedStrikeAddress(address),
+		frequencies = append(frequencies, DirectionalDefenseFrequencyStatus{
+			Address:       formatDirectionalDefenseAddress(address),
 			StartFreqMHz:  frequency.startFreqMHz,
 			EndFreqMHz:    frequency.endFreqMHz,
 			LastUpdatedAt: frequency.updatedAt.Format(time.RFC3339Nano),
@@ -740,9 +740,9 @@ func (module *directedStrike) Snapshot() DirectedStrikeSnapshot {
 	}
 	sort.Slice(frequencies, func(left, right int) bool { return frequencies[left].Address < frequencies[right].Address })
 
-	amps := make([]DirectedStrikeAmpStatus, 0, len(module.narrowbandAmps))
+	amps := make([]DirectionalDefenseAmpStatus, 0, len(module.narrowbandAmps))
 	for address, enabled := range module.narrowbandAmps {
-		amps = append(amps, DirectedStrikeAmpStatus{Address: formatDirectedStrikeAddress(address), Enabled: enabled})
+		amps = append(amps, DirectionalDefenseAmpStatus{Address: formatDirectionalDefenseAddress(address), Enabled: enabled})
 	}
 	sort.Slice(amps, func(left, right int) bool { return amps[left].Address < amps[right].Address })
 
@@ -750,7 +750,7 @@ func (module *directedStrike) Snapshot() DirectedStrikeSnapshot {
 	if !module.lastActivityAt.IsZero() {
 		lastActivity = module.lastActivityAt.Format(time.RFC3339Nano)
 	}
-	return DirectedStrikeSnapshot{
+	return DirectionalDefenseSnapshot{
 		Listening:         module.listening,
 		ListenAddress:     module.listenAddress,
 		ActiveConnections: len(module.connections),
@@ -765,10 +765,10 @@ func (module *directedStrike) Snapshot() DirectedStrikeSnapshot {
 		SignalSources:     sources,
 		WidebandConfigs:   frequencies,
 		NarrowbandAmps:    amps,
-		PTZ: DirectedStrikePTZStatus{
-			HorizontalAngle:       roundDirectedStrike(module.ptz.horizontalAngle),
-			PitchAngle:            roundDirectedStrike(module.ptz.pitchAngle),
-			Action:                directedStrikePTZAction(module.ptz.action),
+		PTZ: DirectionalDefensePTZStatus{
+			HorizontalAngle:       roundDirectionalDefense(module.ptz.horizontalAngle),
+			PitchAngle:            roundDirectionalDefense(module.ptz.pitchAngle),
+			Action:                directionalDefensePTZAction(module.ptz.action),
 			HorizontalSpeed:       module.ptz.horizontalSpeed,
 			VerticalSpeed:         module.ptz.verticalSpeed,
 			LocateHorizontalSpeed: module.ptz.locateHorizontalSpeed,
@@ -778,31 +778,31 @@ func (module *directedStrike) Snapshot() DirectedStrikeSnapshot {
 	}
 }
 
-func moveDirectedStrikeHorizontal(current, target, step float64) (float64, bool) {
-	current = normalizeDirectedStrikeHorizontal(current)
-	target = normalizeDirectedStrikeHorizontal(target)
+func moveDirectionalDefenseHorizontal(current, target, step float64) (float64, bool) {
+	current = normalizeDirectionalDefenseHorizontal(current)
+	target = normalizeDirectionalDefenseHorizontal(target)
 	delta := math.Mod(target-current+540, 360) - 180
 	if math.Abs(delta) <= step {
 		return target, false
 	}
 	if delta > 0 {
-		return normalizeDirectedStrikeHorizontal(current + step), true
+		return normalizeDirectionalDefenseHorizontal(current + step), true
 	}
-	return normalizeDirectedStrikeHorizontal(current - step), true
+	return normalizeDirectionalDefenseHorizontal(current - step), true
 }
 
-func moveDirectedStrikePitch(current, target, step float64) (float64, bool) {
+func moveDirectionalDefensePitch(current, target, step float64) (float64, bool) {
 	delta := target - current
 	if math.Abs(delta) <= step {
 		return target, false
 	}
 	if delta > 0 {
-		return clampDirectedStrikePitch(current + step), true
+		return clampDirectionalDefensePitch(current + step), true
 	}
-	return clampDirectedStrikePitch(current - step), true
+	return clampDirectionalDefensePitch(current - step), true
 }
 
-func normalizeDirectedStrikeHorizontal(angle float64) float64 {
+func normalizeDirectionalDefenseHorizontal(angle float64) float64 {
 	normalized := math.Mod(angle, 360)
 	if normalized < 0 {
 		normalized += 360
@@ -810,12 +810,12 @@ func normalizeDirectedStrikeHorizontal(angle float64) float64 {
 	return normalized
 }
 
-func clampDirectedStrikePitch(angle float64) float64 {
+func clampDirectionalDefensePitch(angle float64) float64 {
 	return math.Max(-28, math.Min(33, angle))
 }
 
-func encodeDirectedStrikePitch(angle float64) []byte {
-	angle = clampDirectedStrikePitch(angle)
+func encodeDirectionalDefensePitch(angle float64) []byte {
+	angle = clampDirectionalDefensePitch(angle)
 	var raw uint16
 	if angle < 0 {
 		raw = uint16(math.Round(-angle * 100))
@@ -827,40 +827,40 @@ func encodeDirectedStrikePitch(angle float64) []byte {
 	return data
 }
 
-func decodeDirectedStrikePitch(raw uint16) float64 {
+func decodeDirectionalDefensePitch(raw uint16) float64 {
 	if raw < 18000 {
 		return -float64(raw) / 100
 	}
 	return 360 - float64(raw)/100
 }
 
-func decodeDirectedStrikeFrequency(address byte, frequency uint16) uint16 {
+func decodeDirectionalDefenseFrequency(address byte, frequency uint16) uint16 {
 	if address == 0x05 && frequency != 0 {
 		return frequency + 5000
 	}
 	return frequency
 }
 
-func encodeDirectedStrikeFrequency(address byte, frequency uint16) uint16 {
+func encodeDirectionalDefenseFrequency(address byte, frequency uint16) uint16 {
 	if address == 0x05 && frequency >= 5000 {
 		return frequency - 5000
 	}
 	return frequency
 }
 
-func isDirectedStrikeSourceAddress(address byte) bool {
+func isDirectionalDefenseSourceAddress(address byte) bool {
 	return address >= 0x02 && address <= 0x05
 }
 
-func isDirectedStrikeNarrowbandAddress(address byte) bool {
+func isDirectionalDefenseNarrowbandAddress(address byte) bool {
 	return address >= 0x01 && address <= 0x05
 }
 
-func formatDirectedStrikeAddress(address byte) string {
+func formatDirectionalDefenseAddress(address byte) string {
 	return fmt.Sprintf("0x%02X", address)
 }
 
-func formatDirectedStrikeHex(data []byte) string {
+func formatDirectionalDefenseHex(data []byte) string {
 	parts := make([]string, len(data))
 	for index, value := range data {
 		parts[index] = fmt.Sprintf("%02X", value)
@@ -868,63 +868,63 @@ func formatDirectedStrikeHex(data []byte) string {
 	return strings.Join(parts, " ")
 }
 
-func roundDirectedStrike(value float64) float64 {
+func roundDirectionalDefense(value float64) float64 {
 	return math.Round(value*100) / 100
 }
 
-func directedStrikeOnOff(enabled bool) string {
+func directionalDefenseOnOff(enabled bool) string {
 	if enabled {
 		return "开启"
 	}
 	return "关闭"
 }
 
-func directedStrikePTZAction(command byte) string {
+func directionalDefensePTZAction(command byte) string {
 	switch command {
-	case protocol.DirectedCmdPTZUp:
+	case protocol.DirectionalDefenseCmdPTZUp:
 		return "上移"
-	case protocol.DirectedCmdPTZDown:
+	case protocol.DirectionalDefenseCmdPTZDown:
 		return "下移"
-	case protocol.DirectedCmdPTZLeft:
+	case protocol.DirectionalDefenseCmdPTZLeft:
 		return "左移"
-	case protocol.DirectedCmdPTZRight:
+	case protocol.DirectionalDefenseCmdPTZRight:
 		return "右移"
 	default:
 		return ""
 	}
 }
 
-func directedStrikeCommandName(command byte) string {
+func directionalDefenseCommandName(command byte) string {
 	switch command {
-	case protocol.DirectedCmdHeartbeat:
+	case protocol.DirectionalDefenseCmdHeartbeat:
 		return "心跳"
-	case protocol.DirectedCmdAmpStatusQuery:
+	case protocol.DirectionalDefenseCmdAmpStatusQuery:
 		return "功放状态查询"
-	case protocol.DirectedCmdAmpAttenuation:
+	case protocol.DirectionalDefenseCmdAmpAttenuation:
 		return "功放 ATT 读写"
-	case protocol.DirectedCmdSignalSource:
+	case protocol.DirectionalDefenseCmdSignalSource:
 		return "信号源使能"
-	case protocol.DirectedCmdWriteFrequency:
+	case protocol.DirectionalDefenseCmdWriteFrequency:
 		return "宽带频率配置"
-	case protocol.DirectedCmdNarrowbandAmpEnable:
+	case protocol.DirectionalDefenseCmdNarrowbandAmpEnable:
 		return "窄带功放控制"
-	case protocol.DirectedCmdPTZStop:
+	case protocol.DirectionalDefenseCmdPTZStop:
 		return "云台停止"
-	case protocol.DirectedCmdPTZSetPreset0:
+	case protocol.DirectionalDefenseCmdPTZSetPreset0:
 		return "保存云台预置位"
-	case protocol.DirectedCmdPTZUp, protocol.DirectedCmdPTZDown, protocol.DirectedCmdPTZLeft, protocol.DirectedCmdPTZRight:
+	case protocol.DirectionalDefenseCmdPTZUp, protocol.DirectionalDefenseCmdPTZDown, protocol.DirectionalDefenseCmdPTZLeft, protocol.DirectionalDefenseCmdPTZRight:
 		return "云台运动"
-	case protocol.DirectedCmdPTZHorizontalLocate:
+	case protocol.DirectionalDefenseCmdPTZHorizontalLocate:
 		return "云台水平定位"
-	case protocol.DirectedCmdPTZPitchLocate:
+	case protocol.DirectionalDefenseCmdPTZPitchLocate:
 		return "云台俯仰定位"
-	case protocol.DirectedCmdPTZHorizontalQuery:
+	case protocol.DirectionalDefenseCmdPTZHorizontalQuery:
 		return "云台水平角查询"
-	case protocol.DirectedCmdPTZPitchQuery:
+	case protocol.DirectionalDefenseCmdPTZPitchQuery:
 		return "云台俯仰角查询"
-	case protocol.DirectedCmdPTZSpeedSet:
+	case protocol.DirectionalDefenseCmdPTZSpeedSet:
 		return "云台速度设置"
-	case protocol.DirectedCmdPTZSpeedQuery:
+	case protocol.DirectionalDefenseCmdPTZSpeedQuery:
 		return "云台速度查询"
 	default:
 		return fmt.Sprintf("未知命令 0x%02X", command)
