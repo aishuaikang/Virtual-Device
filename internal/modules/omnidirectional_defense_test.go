@@ -18,8 +18,7 @@ func newOmnidirectionalDefensePipeTest(t *testing.T) (*omnidirectionalDefense, *
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	module := &omnidirectionalDefense{
-		deviceId:   2345,
-		title:      "test omnidirectional defense",
+		log:        ModuleTypeOmnidirectionalDefense.Logger(2345),
 		config:     &config.Config{},
 		generator:  mocks.NewOmnidirectionalDefenseDataGenerator(2345, 10),
 		ctx:        ctx,

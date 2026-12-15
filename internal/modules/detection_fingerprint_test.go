@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"virtual-device-ui/internal/config"
-	"virtual-device-ui/internal/mocks"
 )
 
 func TestParseFingerprintCommand(t *testing.T) {
@@ -63,45 +62,31 @@ func TestRedactDetectionCommandForLog(t *testing.T) {
 	if got := redactDetectionCommandForLog([]byte("-train\n")); got != "-train" {
 		t.Fatalf("ordinary command = %q", got)
 	}
+	for _, input := range []string{
+		" -SETFUN\t" + code, "invalid " + code, "start\n-setfun " + code,
+		"-save " + code, "\x1b[31m" + code, "\xff" + code,
+	} {
+		got := redactDetectionCommandForLog([]byte(input))
+		if strings.Contains(got, code) || strings.ContainsAny(got, "\r\n\x1b") {
+			t.Fatal("logged a command argument or control character")
+		}
+	}
 }
 
 func TestDetectionUDPServerSimulatesFingerprintAuthorizationAndTraining(t *testing.T) {
-	originalCfg := config.GetConfig()
 	cfg := config.DefaultConfig()
+	cfg.PredefinedDrones = []config.PredefinedDrone{{SignalType: "eWifi_5M", Freq: 2440, RSSI: -62}}
 	cfg.MinPushSpeed = 20
 	cfg.MaxPushSpeed = 20
-	config.SetGlobalConfig(cfg)
-	defer config.SetGlobalConfig(originalCfg)
 
 	detectionCfg := config.DetectionConfig{
 		Enabled:           true,
 		DeviceID:          2000,
-		DroneCount:        0,
+		DroneCount:        1,
 		Host:              "127.0.0.1",
-		Port:              reserveDetectionUDPPort(t),
 		HeartbeatInterval: 1,
 	}
-	module := NewDetectionUDPModule(detectionCfg, mocks.NewMockDataGenerator(0))
-	done := make(chan struct{})
-	go func() {
-		_ = module.Start()
-		close(done)
-	}()
-	defer func() {
-		module.Stop()
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			t.Fatal("detection module did not stop in time")
-		}
-	}()
-
-	conn, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: detectionCfg.Port})
-	if err != nil {
-		t.Fatalf("dial udp server: %v", err)
-	}
-	defer conn.Close()
-	time.Sleep(20 * time.Millisecond)
+	_, conn := startDetectionTestServer(t, cfg, detectionCfg)
 
 	writeFingerprintCommand(t, conn, "-train\n")
 	waitForUDPText(t, conn, time.Second, func(message string) bool {
@@ -161,6 +146,14 @@ func TestDetectionUDPServerSimulatesFingerprintAuthorizationAndTraining(t *testi
 	})
 	if !strings.Contains(list, "1 xiaomi8") {
 		t.Fatalf("unexpected fingerprint list: %q", list)
+	}
+	writeFingerprintCommand(t, conn, "start\n")
+	packet := waitForUDPText(t, conn, time.Second, func(message string) bool {
+		return strings.Contains(message, "model=")
+	})
+	if !strings.Contains(packet, "model=eWifi_5M, freq=2440.0, rssi=-62.0,") ||
+		!strings.Contains(packet, "bw=5M,") || strings.Contains(packet, "xiaomi8") {
+		t.Fatalf("saved name changed the simulated signal: %q", packet)
 	}
 }
 

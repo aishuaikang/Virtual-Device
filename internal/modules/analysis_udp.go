@@ -2,35 +2,36 @@ package modules
 
 import (
 	"context"
-	"log"
 	"net"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"virtual-device-ui/internal/config"
 )
 
-func (a *analysis) startUDP() {
+func (a *analysis) Prepare() error {
 	cfg := a.config.Analysis
-	address := net.JoinHostPort(cfg.ListenHost, strconv.Itoa(cfg.Port))
-	addr, err := net.ResolveUDPAddr("udp", address)
-	if err != nil {
-		log.Printf("设备ID=%v [%s] 解析 UDP 监听地址 %s 失败: %v", a.deviceIDs, a.title, address, err)
+	if cfg.Transport != config.AnalysisTransportUDPServer {
+		return a.ctx.Err()
+	}
+	return a.udp.prepare(a.ctx, cfg.ListenHost, cfg.Port)
+}
+
+func (a *analysis) startUDP() {
+	if err := a.Prepare(); err != nil {
+		if a.ctx.Err() == nil {
+			a.log.Error("UDP 监听失败", "err", err)
+		}
 		return
 	}
-	conn, err := net.ListenUDP("udp", addr)
-	if err != nil {
-		log.Printf("设备ID=%v [%s] UDP 监听 %s 失败: %v", a.deviceIDs, a.title, address, err)
-		return
-	}
-	log.Printf("设备ID=%v [%s] UDP 监听 %s，等待启动命令", a.deviceIDs, a.title, conn.LocalAddr())
+	conn := a.udp.conn
+	a.log.Info("UDP 监听就绪", "local", conn.LocalAddr())
 	a.serveUDP(conn)
 }
 
 func (a *analysis) serveUDP(conn *net.UDPConn) {
 	defer conn.Close()
-	stopClosing := context.AfterFunc(a.ctx, func() { conn.Close() })
-	defer stopClosing()
 
 	var reports sync.WaitGroup
 	var cancelReports context.CancelFunc
@@ -54,11 +55,12 @@ func (a *analysis) serveUDP(conn *net.UDPConn) {
 		n, addr, err := conn.ReadFromUDP(buf)
 		if err != nil {
 			if a.ctx.Err() == nil {
-				log.Printf("设备ID=%v [%s] 接收 UDP 命令失败: %v", a.deviceIDs, a.title, err)
+				a.log.Error("接收 UDP 命令失败", "err", err)
 			}
 			return
 		}
 
+		a.log.RX(addr.String(), "命令", n)
 		switch strings.TrimSpace(string(buf[:n])) {
 		case "start":
 			if peer == addr.String() {
@@ -71,26 +73,27 @@ func (a *analysis) serveUDP(conn *net.UDPConn) {
 			a.mu.Lock()
 			a.udpConnected = true
 			a.mu.Unlock()
-			log.Printf("设备ID=%v [%s] 收到来自 %s 的 UDP 启动命令，开始上报", a.deviceIDs, a.title, peer)
+			a.log.Info("开始上报", "peer", peer)
 			reports.Go(func() {
-				a.reportData(ctx, addr.String(), func(dataType, payload string) bool {
+				a.reportData(ctx, func(dataType, payload string) bool {
 					return a.sendUDPReport(ctx, conn, addr, dataType, payload)
 				})
 			})
 		case "reboot":
 			delay := rebootOfflineDuration(a.config.Analysis.RebootOfflineSeconds)
-			log.Printf("设备ID=%v [%s] 收到来自 %s 的 UDP 重启命令，暂停上报 %s", a.deviceIDs, a.title, addr, delay)
+			a.log.Info("重启，暂停上报", "peer", addr, "delay", delay)
 			disconnect()
 			if !waitForReboot(a.ctx, delay) {
 				return
 			}
-			log.Printf("设备ID=%v [%s] UDP 重启完成，等待启动命令", a.deviceIDs, a.title)
+			a.log.Info("重启完成，等待启动命令")
 		}
 	}
 }
 
 func (a *analysis) sendUDPReport(ctx context.Context, conn *net.UDPConn, addr *net.UDPAddr, dataType, payload string) bool {
 	if err := conn.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+		a.log.Issue("设置写入超时失败", addr.String(), err)
 		return false
 	}
 	for message := range strings.SplitAfterSeq(payload, "\n") {
@@ -101,9 +104,10 @@ func (a *analysis) sendUDPReport(ctx context.Context, conn *net.UDPConn, addr *n
 			continue
 		}
 		if _, err := conn.WriteToUDP([]byte(message), addr); err != nil {
-			log.Printf("设备ID=%v [%s] 发送 UDP %s到 %s 失败: %v", a.deviceIDs, a.title, dataType, addr, err)
+			a.log.Issue("发送"+dataType+"失败", addr.String(), err)
 			break
 		}
+		a.log.TX(addr.String(), dataType, len(message))
 	}
 	return true
 }

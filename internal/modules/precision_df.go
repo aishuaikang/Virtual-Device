@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"virtual-device-ui/internal/config"
 	"virtual-device-ui/internal/protocol"
+	"virtual-device-ui/internal/simlog"
 )
 
 // PrecisionDFSnapshot describes a single receiver and its paired TCP connections.
@@ -48,6 +48,7 @@ type precisionDFSession struct {
 
 // PrecisionDFModule accepts one platform connection, like one physical receiver.
 type PrecisionDFModule struct {
+	log                           *simlog.Logger
 	commandListener, dataListener net.Listener
 	cfg                           config.PrecisionDFConfig
 	position                      config.GPS
@@ -74,6 +75,7 @@ func NewPrecisionDFModule(cfg config.PrecisionDFConfig, position config.GPS) (*P
 		return nil, fmt.Errorf("listen for receiver data: %w", err)
 	}
 	return &PrecisionDFModule{
+		log:             ModuleTypePrecisionDF.Logger(),
 		commandListener: command, dataListener: data, cfg: cfg, position: position,
 		stop:   make(chan struct{}),
 		status: PrecisionDFSnapshot{Listening: true, CommandAddress: command.Addr().String(), DataAddress: data.Addr().String()},
@@ -81,7 +83,8 @@ func NewPrecisionDFModule(cfg config.PrecisionDFConfig, position config.GPS) (*P
 }
 
 func (m *PrecisionDFModule) Start() {
-	log.Printf("[精准测向] 模拟器开始监听 command=%s data=%s", m.commandListener.Addr(), m.dataListener.Addr())
+	defer m.log.Flush()
+	m.log.Info("TCP 监听就绪", "command", m.commandListener.Addr(), "data", m.dataListener.Addr())
 	m.wg.Add(2)
 	go m.acceptCommands()
 	go m.acceptData()
@@ -165,7 +168,7 @@ func (m *PrecisionDFModule) acceptData() {
 		s.data = conn
 		m.wg.Add(2)
 		m.mu.Unlock()
-		log.Printf("[精准测向] 客户端已连接 remote=%s", s.command.RemoteAddr())
+		m.log.Info("客户端已连接", "peer", s.command.RemoteAddr())
 		go func() {
 			defer m.wg.Done()
 			defer m.closeSession(s)
@@ -193,7 +196,9 @@ func (m *PrecisionDFModule) closeSession(s *precisionDFSession) {
 		if data != nil {
 			_ = data.Close()
 		}
-		log.Printf("[精准测向] 客户端已断开 remote=%s", s.command.RemoteAddr())
+		if data != nil {
+			m.log.Info("客户端已断开", "peer", s.command.RemoteAddr())
+		}
 	})
 }
 
@@ -203,7 +208,12 @@ func (m *PrecisionDFModule) writeCommand(s *precisionDFSession, text string) err
 		return err
 	}
 	_ = s.command.SetWriteDeadline(time.Now().Add(2 * time.Second))
-	return writePrecisionDFBytes(s.command, frame)
+	if err := writePrecisionDFBytes(s.command, frame); err != nil {
+		m.log.Issue("发送响应失败", s.command.RemoteAddr().String(), err)
+		return err
+	}
+	m.log.TX(s.command.RemoteAddr().String(), "响应", len(frame))
+	return nil
 }
 
 func writePrecisionDFBytes(w io.Writer, frame []byte) error {
@@ -257,7 +267,7 @@ func (m *PrecisionDFModule) handleCommands(s *precisionDFSession) {
 			}
 			taskID := s.taskID
 			m.mu.Unlock()
-			log.Printf("[精准测向] RX command=%s", line)
+			m.log.RX(s.command.RemoteAddr().String(), "命令", len(line))
 			reply := key + " OK"
 			if err != nil {
 				reply = key + " ERROR"
@@ -329,5 +339,5 @@ func (m *PrecisionDFModule) recordError(err error) {
 	m.mu.Lock()
 	m.status.LastError = err.Error()
 	m.mu.Unlock()
-	log.Printf("[精准测向] error=%v", err)
+	m.log.Issue("通信失败", "", err)
 }

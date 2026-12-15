@@ -1,0 +1,159 @@
+version: '3'
+
+vars:
+  APP: 无人机模拟器
+  LINUX_APP: drone-simulator
+  MAC_BUNDLE: 'bin/{{.APP}}.app'
+  MAC_DEV_BUNDLE: 'bin/dev/{{.APP}}.app'
+  GOOS: '{{.GOOS | default OS}}'
+  ARCH: '{{.ARCH | default ARCH}}'
+  DEV: '{{.DEV | default "false"}}'
+  EXTRA_TAGS: '{{.EXTRA_TAGS | default ""}}'
+  BINARY: 'bin/{{if eq .GOOS "linux"}}{{.LINUX_APP}}{{else}}{{.APP}}{{end}}{{if eq .GOOS "windows"}}.exe{{end}}'
+  FLAGS: >-
+    -buildvcs=false
+    {{if eq .DEV "true"}}
+    {{if .EXTRA_TAGS}}-tags "{{.EXTRA_TAGS}}"{{end}}
+    {{else}}
+    -tags "production{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}}" -trimpath
+    -ldflags="-s -w{{if eq .GOOS "windows"}} -H windowsgui{{end}}"
+    {{end}}
+
+tasks:
+  build:
+    desc: Build the desktop executable
+    cmds:
+      - task: common:build:frontend
+      - task: '{{.GOOS}}:build'
+
+  package:
+    desc: Build the native application package
+    cmds:
+      - task: build
+      - task: '{{.GOOS}}:package'
+
+  run:
+    desc: Run the development build
+    cmds:
+      - task: '{{if eq OS "darwin"}}darwin:run{{else}}common:run{{end}}'
+
+  common:run:
+    cmds:
+      - '"./{{.BINARY}}"'
+
+  common:install:
+    dir: frontend
+    cmds:
+      - bun install --frozen-lockfile
+
+  common:generate:bindings:
+    desc: Generate typed Go bindings and event definitions
+    sources: ['*.go', 'internal/**/*.go', go.mod, go.sum, 'frontend/bindings/**/*.ts']
+    generates: ['frontend/bindings/**/*.ts']
+    cmds:
+      - wails3 generate bindings -ts -d frontend/bindings
+      # Wails 3.0 emits one extra blank line at the end of the event barrel.
+      - >-
+        bun -e 'const path = "frontend/bindings/events/index.ts"; const text = await Bun.file(path).text(); await Bun.write(path, text.trimEnd() + "\n");'
+
+  common:build:frontend:
+    deps: [common:install, common:generate:bindings]
+    dir: frontend
+    # Release builds must pick up environment overrides such as VITE_APP_LANGUAGES.
+    status: ['test "{{.DEV}}" = "true"']
+    sources: ['src/**/*', 'bindings/**/*.ts', 'public/**/*', '.env*', index.html, package.json, bun.lock, tsconfig.json, vite.config.ts]
+    generates: ['dist/index.html', 'dist/assets/*.js']
+    cmds:
+      - bun run build
+
+  common:dev:frontend:
+    dir: frontend
+    cmds:
+      - bun run dev
+
+  darwin:build:
+    env: &darwin-build-env
+      GOOS: darwin
+      GOARCH: '{{.ARCH}}'
+      CGO_ENABLED: '1'
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+      CGO_CFLAGS: '-mmacosx-version-min=12.0'
+      CGO_LDFLAGS: '-mmacosx-version-min=12.0'
+    cmds:
+      - wails3 tool prepare-macos-output --dir bin
+      - go build {{.FLAGS}} -o "{{.BINARY}}" .
+
+  darwin:bundle:
+    internal: true
+    cmds:
+      - mkdir -p "{{.BUNDLE}}/Contents/MacOS" "{{.BUNDLE}}/Contents/Resources"
+      - wails3 generate icons -input build/appicon.png -macfilename "{{.BUNDLE}}/Contents/Resources/icons.icns" -windowsfilename bin/icon.ico
+      - cp "build/darwin/Info{{.SUFFIX}}.plist" "{{.BUNDLE}}/Contents/Info.plist"
+      - cp -f "{{.BINARY}}" "{{.BUNDLE}}/Contents/MacOS/{{.APP}}"
+      - xattr -cr "{{.BUNDLE}}"
+      - codesign --force --sign - "{{.BUNDLE}}"
+      - codesign --verify --deep --strict "{{.BUNDLE}}"
+
+  darwin:package:
+    cmds:
+      - task: darwin:bundle
+        vars: { SUFFIX: '', BUNDLE: '{{.MAC_BUNDLE}}' }
+
+  darwin:universal:
+    desc: Package the macOS app for both Apple silicon and Intel
+    platforms: [darwin]
+    env: *darwin-build-env
+    vars:
+      # A later go build cannot overwrite a fat Mach-O at the native binary path.
+      UNIVERSAL: 'bin/{{.APP}}-universal'
+    cmds:
+      - task: common:build:frontend
+      - wails3 tool prepare-macos-output --dir bin
+      - |
+        set -e
+        tmp="$(mktemp -d bin/.universal.XXXXXX)"
+        trap 'rm -f "$tmp/arm64" "$tmp/amd64"; rmdir "$tmp"' EXIT
+        GOARCH=arm64 go build {{.FLAGS}} -o "$tmp/arm64" .
+        GOARCH=amd64 go build {{.FLAGS}} -o "$tmp/amd64" .
+        lipo -create "$tmp/arm64" "$tmp/amd64" -output "{{.UNIVERSAL}}"
+      - task: darwin:bundle
+        vars: { SUFFIX: '', BUNDLE: '{{.MAC_BUNDLE}}', BINARY: '{{.UNIVERSAL}}' }
+      - ditto -c -k --keepParent "{{.MAC_BUNDLE}}" "bin/{{.APP}}-macOS-Universal.zip"
+
+  darwin:run:
+    cmds:
+      - task: darwin:bundle
+        vars: { SUFFIX: '.dev', BUNDLE: '{{.MAC_DEV_BUNDLE}}' }
+      - '"{{.MAC_DEV_BUNDLE}}/Contents/MacOS/{{.APP}}"'
+
+  windows:build:
+    vars:
+      SYSO: 'wails_windows_{{.ARCH}}.syso'
+    env:
+      GOOS: windows
+      GOARCH: '{{.ARCH}}'
+      CGO_ENABLED: '0'
+    cmds:
+      - wails3 generate syso -arch {{.ARCH}} -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out "{{.SYSO}}"
+      - defer: '{{if eq OS "windows"}}powershell -NoProfile -Command Remove-Item -LiteralPath "{{.SYSO}}" -Force{{else}}rm -f "{{.SYSO}}"{{end}}'
+      - go build {{.FLAGS}} -o "{{.BINARY}}" .
+
+  windows:package:
+    dir: build/windows/installer
+    cmds:
+      - wails3 generate webview2bootstrapper -dir .
+      - makensis -DARG_WAILS_{{.ARCH | upper}}_BINARY="{{.ROOT_DIR}}/{{.BINARY}}" project.nsi
+
+  linux:build:
+    env:
+      GOOS: linux
+      GOARCH: '{{.ARCH}}'
+      CGO_ENABLED: '1'
+    cmds:
+      - go build {{.FLAGS}} -o "{{.BINARY}}" .
+
+  linux:package:
+    env:
+      GOARCH: '{{.ARCH}}'
+    cmds:
+      - wails3 tool package -name "{{.LINUX_APP}}" -format deb -config build/linux/nfpm.yaml -out bin

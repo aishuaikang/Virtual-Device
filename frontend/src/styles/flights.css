@@ -1,0 +1,278 @@
+.flight-board {
+  --map-height: clamp(310px, 45vh, 550px);
+  min-width: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.flight-header, .flight-header h2, .flight-caption, .flight-key, .flight-details summary,
+.flight-unavailable {
+  display: flex;
+  align-items: center;
+}
+.flight-header {
+  min-height: 55px;
+  gap: 12px;
+  padding: 10px 18px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.flight-header h2 {
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 600;
+  min-width: 0;
+  max-width: min(55%, 415px);
+}
+.flight-header h2 > svg { color: var(--accent); flex: none; }
+.flight-heading, .flight-title strong, .flight-title small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flight-options, .flight-rate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.flight-options { margin-inline-start: auto; }
+.flight-rate { gap: 8px; }
+.flight-options .ant-select { font-size: 12px; }
+.flight-options .ant-select .ant-select-selector { color: #afc7e2; }
+.flight-header .ant-segmented { padding: 3px; font-size: 12px; }
+.flight-header .ant-segmented-item { min-width: 38px; }
+.flight-header .ant-segmented-item-label { padding: 2px 10px; }
+.flight-header .ant-segmented-item-selected { color: var(--accent); font-weight: 600; }
+.flight-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 22vw, 288px);
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+.flight-map, .flight-pending {
+  height: var(--map-height);
+  min-width: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #09182a;
+}
+.flight-map { background: radial-gradient(ellipse at 50% 48%, #112f49, #09182a 85%); }
+.flight-marker, .flight-paths > g { transition: opacity .16s ease; }
+.flight-map .flight-grid { opacity: .82; }
+.flight-map .flight-marker:hover path { stroke: #fff; }
+.flight-map .flight-marker:focus-visible { outline: 1px solid #a6dcfd; }
+.flight-pending { display: grid; place-items: center; padding: 18px; color: var(--muted); }
+.flight-base.leaflet-container { position: absolute; inset: 0; background: transparent; }
+.flight-grid, .flight-paths {
+  position: absolute;
+  inset: 0;
+  z-index: 420;
+  pointer-events: none;
+  overflow: hidden;
+}
+.flight-grid { z-index: 410; }
+.flight-paths .flight-marker, .flight-paths .flight-hit {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
+.flight-marker text { font: 700 11px var(--mono); }
+.flight-marker:focus-visible { outline: none; }
+.flight-marker:focus-visible path { stroke: white; }
+.flight-tools {
+  top: 14px;
+  display: grid;
+  position: absolute;
+  z-index: 800;
+  right: 13px;
+  background: var(--surface);
+  border: 1px solid #2a4562;
+  border-radius: 8px;
+  box-shadow: 0 2px 5px #2446700d;
+  overflow: hidden;
+  color: #9fc0e3;
+}
+.flight-tools button {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border: 0;
+  color: inherit;
+  background: none;
+}
+.flight-tools button + button { border-top: 1px solid var(--line); }
+.flight-tools button:focus-visible { outline-offset: -3px; }
+.flight-tools button:hover { color: var(--accent); background: var(--accent-soft); }
+:is(.flight-base, .map-canvas) .leaflet-control-scale { margin: 0 0 13px 15px; }
+:is(.flight-base, .map-canvas) .leaflet-control-scale-line {
+  text-shadow: none;
+  background: #0f1b2dd4;
+  color: #b2cae5;
+  border-width: 1.5px;
+  border-color: #7595bd;
+  font: 11px var(--mono);
+  text-align: center;
+}
+.flight-north {
+  display: grid;
+  gap: 2px;
+  position: absolute;
+  top: 15px;
+  left: 16px;
+  z-index: 450;
+  text-align: center;
+  font: 600 12px var(--mono);
+  color: #a5c4eb;
+  pointer-events: none;
+  filter: drop-shadow(0 0 2px #000);
+}
+.flight-north svg { width: 17px; }
+.flight-list {
+  position: relative;
+  overflow: auto;
+  max-height: var(--map-height);
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  padding: 4px 7px;
+  overscroll-behavior: contain;
+}
+.flight-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  padding: 11px 9px;
+  color: var(--text);
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  min-height: 62px;
+  margin: 2px 0;
+}
+.flight-item:not(:disabled):hover { background: var(--canvas); }
+.flight-item[aria-pressed="true"], .flight-item[aria-pressed="true"]:hover { background: var(--accent-soft); }
+.flight-item:focus-visible { outline-offset: -2px; }
+.flight-number {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 25px;
+  height: 21px;
+  padding: 0 5px;
+  color: #071329;
+  background: var(--faint);
+  font: 700 11px var(--mono);
+  border-radius: 6px;
+  border: 0;
+}
+.flight-title { flex: 1; min-width: 0; }
+.flight-title strong { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.flight-item small { color: var(--muted); font-size: 11px; }
+.flight-title small { margin-top: 4px; }
+.flight-mini { width: min(22%, 62px); flex: none; }
+.flight-caption, .flight-unavailable {
+  flex-wrap: wrap;
+  min-height: 45px;
+  gap: 6px 18px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 9px 18px;
+  line-height: 1.5;
+}
+.flight-key { gap: 5px; }
+.flight-key i { width: 9px; height: 9px; border: 2px solid var(--accent); border-radius: 50%; }
+.flight-key svg { color: var(--accent); }
+.flight-caption .inline-error { margin: 0; }
+.flight-caption strong { color: var(--text); }
+.flight-caption code { font-size: 12px; }
+.flight-caption button, .flight-hint { margin-inline-start: auto; }
+.flight-details { border-top: 1px solid var(--line); }
+.flight-details summary {
+  gap: 9px;
+  min-height: 47px;
+  padding: 12px 18px;
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 13px;
+  list-style: none;
+}
+.flight-details summary::-webkit-details-marker { display: none; }
+.flight-details summary:hover { color: var(--accent); }
+.flight-details[open] summary svg { transform: rotate(90deg); }
+.drone-table .selected-target > * { background-color: var(--accent-soft); }
+.drone-identity, .drone-origin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.drone-description { min-width: 0; }
+.drone-origin { margin-top: 3px; flex-wrap: wrap; row-gap: 3px; }
+.drone-origin small { min-width: 0; max-width: 108px; white-space: nowrap; }
+.drone-protocol {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.drone-protocol button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  min-width: 36px;
+  min-height: 24px;
+  border-radius: 4px;
+  padding: 0 5px;
+  font: 600 11px var(--mono);
+}
+.drone-protocol button[aria-pressed="true"] { color: #7cd3ff; background: #143b60; }
+.drone-protocol button[aria-pressed="false"]:enabled:hover { background: var(--surface); color: var(--text); }
+.drone-protocol button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.drone-protocol[aria-busy="true"] { opacity: .65; }
+.protocol-error { flex-basis: 100%; white-space: normal; color: var(--danger); font-size: 11px; font-weight: 400; }
+.drone-table th[scope="row"] strong { display: block; }
+.drone-table th[scope="row"] small {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+@container (max-width: 965px) {
+  .drone-table .selected-target > * { background: transparent; }
+}
+@media (min-width: 721px) and (max-height: 660px) {
+  .flight-board { --map-height: 260px; }
+}
+@media (max-width: 720px) {
+  .flight-board { --map-height: clamp(260px, 38vh, 350px); }
+  .flight-header { padding: 9px 11px; gap: 7px; }
+  .flight-options { gap: 4px; }
+  .flight-rate > span { display: none; }
+  .flight-header .ant-segmented-item { min-width: 31px; }
+  .flight-header .ant-segmented-item-label { padding: 3px 6px; }
+  .flight-header h2 { font-size: 13px; gap: 5px; }
+  .flight-header h2 .flight-number { display: none; }
+  .flight-body { grid-template-columns: minmax(0, 1fr); }
+  .flight-list {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    max-height: 170px;
+    padding: 3px 6px;
+  }
+  .flight-item { padding: 6px 8px; min-height: 50px; }
+  .flight-title small { margin-top: 0; }
+  .flight-caption { gap: 6px 12px; padding: 9px 12px; }
+  .flight-hint { width: 100%; }
+}
+@media (max-width: 520px) {
+  .flight-options { width: 100%; justify-content: space-between; }
+  .flight-rate > span { display: inline; }
+  .flight-header h2 { max-width: 65%; }
+}
+@media (max-width: 400px) {
+  .flight-rate > span { display: none; }
+}

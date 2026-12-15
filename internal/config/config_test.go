@@ -136,10 +136,38 @@ func TestAnalysisDeviceIDsConfigRejectsInvalidIDs(t *testing.T) {
 	}
 }
 
-func TestValidateConfigNormalizesOptionalPaths(t *testing.T) {
+func TestLegacyAnalysisDataFileIgnoredOnSceneRoundTrip(t *testing.T) {
 	cfg := DefaultConfig()
-	blank := "   "
-	cfg.Analysis.O3PlusO4DataFile = &blank
+	cfg.Analysis.DeviceID = "3221,3222"
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Replace(string(raw), `"analysis":{`, `"analysis":{"o3_plus_o4_data_file":"missing/old.txt",`, 1)
+	if legacy == string(raw) {
+		t.Fatal("legacy analysis field was not inserted")
+	}
+	var restored Config
+	if err := json.Unmarshal([]byte(legacy), &restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateConfig(&restored); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(restored.Analysis, cfg.Analysis) {
+		t.Fatalf("analysis settings changed: %+v", restored.Analysis)
+	}
+	saved, err := MarshalScene(restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), "o3_plus_o4_data_file") || strings.Contains(string(saved), "missing/old.txt") {
+		t.Fatal("obsolete analysis data file persisted")
+	}
+}
+
+func TestValidateConfigNormalizesHosts(t *testing.T) {
+	cfg := DefaultConfig()
 	cfg.Analysis.Hosts = []string{" 127.0.0.1 ", "", " 192.168.1.2 "}
 	cfg.Detections[0].Host = " 127.0.0.1 "
 
@@ -147,9 +175,6 @@ func TestValidateConfigNormalizesOptionalPaths(t *testing.T) {
 		t.Fatalf("ValidateConfig returned error: %v", err)
 	}
 
-	if cfg.Analysis.O3PlusO4DataFile != nil {
-		t.Fatalf("expected empty analysis data file to normalize to nil")
-	}
 	if cfg.Detection.Host != "127.0.0.1" {
 		t.Fatalf("expected detection host to be trimmed, got %q", cfg.Detection.Host)
 	}
@@ -300,14 +325,55 @@ func TestDefaultConfigDetectionHostUsesAllInterfaces(t *testing.T) {
 	}
 }
 
-func TestDefaultConfigIncludesThreeDetectionModules(t *testing.T) {
+func TestDefaultConfigIncludesOneDetectionDevice(t *testing.T) {
 	cfg := DefaultConfig()
-
-	if len(cfg.Detections) != 3 {
-		t.Fatalf("expected 3 default detection modules, got %d", len(cfg.Detections))
+	if len(cfg.Detections) != 1 {
+		t.Fatalf("expected one default detection device, got %d", len(cfg.Detections))
 	}
-	if cfg.Detections[0].Port != 9024 || cfg.Detections[1].Port != 9026 || cfg.Detections[2].Port != 9028 {
-		t.Fatalf("unexpected default detection ports: %#v", cfg.Detections)
+	want := DetectionConfig{
+		Enabled: true, DeviceID: 2000, DroneCount: 3, Host: "0.0.0.0", Port: 9024,
+		HeartbeatInterval: 5, RebootOfflineSeconds: DefaultRebootOfflineSeconds,
+	}
+	if cfg.Detections[0] != want || cfg.Detection != want {
+		t.Fatalf("default detector = %+v, compatibility field = %+v, want %+v", cfg.Detections[0], cfg.Detection, want)
+	}
+	if cfg.Analysis.DroneCount != 3 {
+		t.Fatalf("unexpected default analysis target count: %d", cfg.Analysis.DroneCount)
+	}
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("default configuration is invalid: %v", err)
+	}
+}
+
+func threeDetectorConfig() *Config {
+	cfg := DefaultConfig()
+	cfg.Detections = make([]DetectionConfig, 3)
+	for i := range cfg.Detections {
+		device := cfg.Detection
+		device.DeviceID = 2000 + i
+		device.Port = 9024 + i*2
+		cfg.Detections[i] = device
+	}
+	return cfg
+}
+
+func TestLegacyMultiDeviceScenePreservesAllDetectors(t *testing.T) {
+	legacy := threeDetectorConfig()
+	legacy.Detections[1].Enabled = false
+	legacy.Detections[2].DroneCount = 6
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	if err := json.Unmarshal(data, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg.Detections, legacy.Detections) || cfg.Detection != legacy.Detections[0] {
+		t.Fatalf("loading a multi-device scene changed its devices: %+v", cfg.Detections)
 	}
 }
 
@@ -494,7 +560,7 @@ func TestLegacyDroneCountMigration(t *testing.T) {
 }
 
 func TestValidateConfigRejectsDuplicateDetectionListenAddress(t *testing.T) {
-	cfg := DefaultConfig()
+	cfg := threeDetectorConfig()
 	cfg.Detections[1].Host = cfg.Detections[0].Host
 	cfg.Detections[1].Port = cfg.Detections[0].Port
 

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"virtual-device-ui/internal/simlog"
 )
 
 type GPS struct {
@@ -17,13 +19,15 @@ type GPS struct {
 
 // PredefinedDrone 预定义无人机配置
 type PredefinedDrone struct {
-	Serial   string  `json:"serial"`    // 无人机序列号
-	Model    string  `json:"model"`     // 无人机型号
-	Freq     float64 `json:"freq"`      // 频率
-	RSSI     int     `json:"rssi"`      // 信号强度
-	DroneGPS GPS     `json:"drone_gps"` // 无人机GPS坐标
-	PilotGPS GPS     `json:"pilot_gps"` // 飞手GPS坐标
-	Type     string  `json:"type"`      // 类型: "DID" 或 "RID" 或 "AUTO"(自动)
+	Serial       string  `json:"serial"`                  // 无人机序列号
+	Model        string  `json:"model"`                   // 解析产品型号
+	SignalType   string  `json:"signal_type,omitempty"`   // 侦测信号类型
+	BandwidthMHz int     `json:"bandwidth_mhz,omitempty"` // 侦测模拟带宽，0 表示自动
+	Freq         float64 `json:"freq"`                    // 频率
+	RSSI         int     `json:"rssi"`                    // 信号强度
+	DroneGPS     GPS     `json:"drone_gps"`               // 无人机GPS坐标
+	PilotGPS     GPS     `json:"pilot_gps"`               // 飞手GPS坐标
+	Type         string  `json:"type"`                    // 类型: "DID" 或 "RID" 或 "AUTO"(自动)
 }
 
 // AnalysisConfigPushType 分析配置推送类型
@@ -37,12 +41,30 @@ const (
 // DefaultRebootOfflineSeconds is the default time a simulated module stays offline during reboot.
 const DefaultRebootOfflineSeconds = 45
 
+const (
+	DefaultFPVRTSPPort = 554
+	DefaultFPVPreset   = "coast"
+)
+
+func ValidateFPVPreset(preset string) error {
+	switch preset {
+	case DefaultFPVPreset, "forest", "ridge", "vineyard":
+		return nil
+	default:
+		return fmt.Errorf("FPV 视频预设无效")
+	}
+}
+
 // BaseConfig 基础配置（用于FPV模块）
 type BaseConfig struct {
-	Enabled  bool     `json:"enabled"`  // 是否启用模块
-	DeviceID int      `json:"deviceID"` // 设备ID
-	Hosts    []string `json:"hosts"`    // 多个服务器地址
-	Port     int      `json:"port"`     // 端口
+	Enabled     bool     `json:"enabled"`      // 是否启用模块
+	DeviceID    int      `json:"deviceID"`     // 设备ID
+	Hosts       []string `json:"hosts"`        // 多个服务器地址
+	Port        int      `json:"port"`         // 平台告警端口
+	RTSPEnabled bool     `json:"rtsp_enabled"` // 本机视频流
+	RTSPPort    int      `json:"rtsp_port"`    // 本机 RTSP 监听端口
+	VideoPreset string   `json:"video_preset"` // 内置实拍画面
+	VideoFile   string   `json:"video_file"`   // 本地视频路径，留空使用内置实拍
 }
 
 // AnalysisConfig 解析模块配置（带空包概率）
@@ -56,7 +78,6 @@ type AnalysisConfig struct {
 	Port                   int      `json:"port"`                     // 端口
 	RebootOfflineSeconds   uint32   `json:"reboot_offline_seconds"`   // 重启离线时长，单位秒
 	EmptyPacketProbability int      `json:"empty_packet_probability"` // 空数据包出现概率（0-100）
-	O3PlusO4DataFile       *string  `json:"o3_plus_o4_data_file"`     // O3+/O4预定义数据文件路径（可选，如果配置则按顺序发送）
 }
 
 // DetectionConfig 侦测模块配置
@@ -100,25 +121,13 @@ type PrecisionDFConfig struct {
 }
 
 func (c *BaseConfig) UnmarshalJSON(data []byte) error {
-	type rawBaseConfig struct {
-		Enabled  *bool    `json:"enabled"`
-		DeviceID int      `json:"deviceID"`
-		Hosts    []string `json:"hosts"`
-		Port     int      `json:"port"`
-	}
-
-	var raw rawBaseConfig
+	// Older FPV scenes have no RTSP fields. Preserve explicit opt-outs on reload.
+	type rawBaseConfig BaseConfig
+	raw := rawBaseConfig{Enabled: true, RTSPEnabled: true, RTSPPort: DefaultFPVRTSPPort, VideoPreset: DefaultFPVPreset}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-
-	c.Enabled = true
-	if raw.Enabled != nil {
-		c.Enabled = *raw.Enabled
-	}
-	c.DeviceID = raw.DeviceID
-	c.Hosts = raw.Hosts
-	c.Port = raw.Port
+	*c = BaseConfig(raw)
 	return nil
 }
 
@@ -133,7 +142,6 @@ func (c *AnalysisConfig) UnmarshalJSON(data []byte) error {
 		Port                   int             `json:"port"`
 		RebootOfflineSeconds   uint32          `json:"reboot_offline_seconds"`
 		EmptyPacketProbability int             `json:"empty_packet_probability"`
-		O3PlusO4DataFile       *string         `json:"o3_plus_o4_data_file"`
 	}
 
 	var raw rawAnalysisConfig
@@ -163,7 +171,6 @@ func (c *AnalysisConfig) UnmarshalJSON(data []byte) error {
 	c.Port = raw.Port
 	c.RebootOfflineSeconds = raw.RebootOfflineSeconds
 	c.EmptyPacketProbability = raw.EmptyPacketProbability
-	c.O3PlusO4DataFile = raw.O3PlusO4DataFile
 	return nil
 }
 
@@ -217,6 +224,9 @@ func (c *DetectionConfig) UnmarshalJSON(data []byte) error {
 
 // Config 配置结构体
 type Config struct {
+	DetectionDisabled            bool                               `json:"detection_disabled,omitempty"` // 暂停整组，保留各设备的启用状态
+	DetectionTargets             *TargetSettings                    `json:"detection_targets,omitempty"`
+	AnalysisTargets              *TargetSettings                    `json:"analysis_targets,omitempty"`
 	MinPushSpeed                 int                                `json:"min_push_speed"`                 // 全局最小推送间隔（毫秒）
 	MaxPushSpeed                 int                                `json:"max_push_speed"`                 // 全局最大推送间隔（毫秒）
 	PredefinedDrones             []PredefinedDrone                  `json:"predefined_drones"`              // 预定义的无人机列表（与模块内drone_count可同时使用）
@@ -225,6 +235,7 @@ type Config struct {
 	MaxDistanceFromCenterPoint   float64                            `json:"max_distance_from_center_point"` // 最大距离中心点距离，单位米
 	CenterPoint                  GPS                                `json:"center_point"`                   // 中心点
 	Analysis                     AnalysisConfig                     `json:"analysis"`                       // 解析模块配置
+	GPS                          GPSConfig                          `json:"gps"`                            // 固定站点定位
 	Detection                    DetectionConfig                    `json:"detection"`                      // 侦测模块配置
 	Detections                   []DetectionConfig                  `json:"detections"`                     // 多侦测模块配置
 	JointDirection               JointDirectionConfig               `json:"joint_direction"`                // 联合测向共享侦测目标
@@ -233,19 +244,6 @@ type Config struct {
 	DirectionalDefense           DirectionalDefenseConfig           `json:"directional_defense"`            // 定向防御设备模拟器配置
 	DirectionalNarrowbandDefense DirectionalNarrowbandDefenseConfig `json:"directional_narrowband_defense"` // 定向窄带防御继电器模拟器配置
 	PrecisionDF                  PrecisionDFConfig                  `json:"precision_df"`                   // 精准测向接收机模拟器配置
-}
-
-func normalizeOptionalString(value *string) *string {
-	if value == nil {
-		return nil
-	}
-
-	trimmed := strings.TrimSpace(*value)
-	if trimmed == "" {
-		return nil
-	}
-
-	return &trimmed
 }
 
 func normalizeHosts(hosts []string) []string {
@@ -292,6 +290,8 @@ func NormalizeConfig(cfg *Config) {
 	}
 
 	cfg.Analysis.Hosts = normalizeHosts(cfg.Analysis.Hosts)
+	cfg.GPS.Host = strings.TrimSpace(cfg.GPS.Host)
+	cfg.GPS.SourceIP = strings.TrimSpace(cfg.GPS.SourceIP)
 	if cfg.Analysis.Transport == "" {
 		cfg.Analysis.Transport = AnalysisTransportTCPClient
 	}
@@ -304,11 +304,13 @@ func NormalizeConfig(cfg *Config) {
 	}
 	normalizeDetectionConfig(&cfg.Detection)
 	cfg.FPV.Hosts = normalizeHosts(cfg.FPV.Hosts)
+	if cfg.FPV.VideoPreset == "" {
+		cfg.FPV.VideoPreset = DefaultFPVPreset
+	}
 	cfg.OmnidirectionalDefense.normalize()
 	cfg.DirectionalDefense.Host = strings.TrimSpace(cfg.DirectionalDefense.Host)
 	cfg.DirectionalNarrowbandDefense.Host = strings.TrimSpace(cfg.DirectionalNarrowbandDefense.Host)
 	cfg.PrecisionDF.Host = strings.TrimSpace(cfg.PrecisionDF.Host)
-	cfg.Analysis.O3PlusO4DataFile = normalizeOptionalString(cfg.Analysis.O3PlusO4DataFile)
 
 	if len(cfg.Detections) == 0 {
 		cfg.Detections = []DetectionConfig{cfg.Detection}
@@ -319,10 +321,11 @@ func NormalizeConfig(cfg *Config) {
 		cfg.Detection = cfg.Detections[0]
 	}
 
-	for i := range cfg.PredefinedDrones {
-		cfg.PredefinedDrones[i].Serial = strings.TrimSpace(cfg.PredefinedDrones[i].Serial)
-		cfg.PredefinedDrones[i].Model = strings.TrimSpace(cfg.PredefinedDrones[i].Model)
-		cfg.PredefinedDrones[i].Type = normalizeDroneType(cfg.PredefinedDrones[i].Type)
+	cfg.PredefinedDrones = normalizeDrones(cfg.PredefinedDrones)
+	for _, profile := range []*TargetSettings{cfg.DetectionTargets, cfg.AnalysisTargets} {
+		if profile != nil {
+			profile.PredefinedDrones = normalizeDrones(profile.PredefinedDrones)
+		}
 	}
 	normalizeJointDirection(cfg)
 }
@@ -346,15 +349,13 @@ func decodeRenamedModule[T any](current, legacy json.RawMessage, dst *T) error {
 
 func (c *Config) UnmarshalJSON(data []byte) error {
 	type rawConfig struct {
-		MinPushSpeed                       int               `json:"min_push_speed"`
-		MaxPushSpeed                       int               `json:"max_push_speed"`
+		TargetSettings
+		DetectionDisabled                  bool              `json:"detection_disabled"`
+		DetectionTargets                   *TargetSettings   `json:"detection_targets"`
+		AnalysisTargets                    *TargetSettings   `json:"analysis_targets"`
 		LegacyDroneCount                   *int              `json:"drone_count"`
-		PredefinedDrones                   []PredefinedDrone `json:"predefined_drones"`
-		RandomDroneRefreshInterval         int               `json:"random_drone_refresh_interval"`
-		MaxDirectionChange                 float64           `json:"max_direction_change"`
-		MaxDistanceFromCenterPoint         float64           `json:"max_distance_from_center_point"`
-		CenterPoint                        GPS               `json:"center_point"`
 		Analysis                           json.RawMessage   `json:"analysis"`
+		GPS                                GPSConfig         `json:"gps"`
 		Detection                          json.RawMessage   `json:"detection"`
 		Detections                         []json.RawMessage `json:"detections"`
 		JointDirection                     json.RawMessage   `json:"joint_direction"`
@@ -373,25 +374,26 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	}
 
 	var raw rawConfig
+	// Loading a scene that predates GPS must not opt it into a new TCP connection.
+	raw.GPS.Port = DefaultGPSPort
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 
-	c.MinPushSpeed = raw.MinPushSpeed
-	c.MaxPushSpeed = raw.MaxPushSpeed
-	c.PredefinedDrones = raw.PredefinedDrones
-	c.RandomDroneRefreshInterval = raw.RandomDroneRefreshInterval
-	c.MaxDirectionChange = raw.MaxDirectionChange
-	c.MaxDistanceFromCenterPoint = raw.MaxDistanceFromCenterPoint
-	c.CenterPoint = raw.CenterPoint
-	c.FPV = raw.FPV
-	c.JointDirection = JointDirectionConfig{HopIntervalMS: 1500}
+	*c = Config{
+		DetectionDisabled: raw.DetectionDisabled,
+		DetectionTargets:  raw.DetectionTargets,
+		AnalysisTargets:   raw.AnalysisTargets,
+		GPS:               raw.GPS,
+		FPV:               raw.FPV,
+		JointDirection:    JointDirectionConfig{HopIntervalMS: 1500},
+	}
+	c.setTargets(raw.TargetSettings)
 	if len(raw.JointDirection) > 0 {
 		if err := json.Unmarshal(raw.JointDirection, &c.JointDirection); err != nil {
 			return err
 		}
 	}
-	c.OmnidirectionalDefense = OmnidirectionalDefenseConfig{}
 	if err := decodeRenamedModule(raw.OmnidirectionalDefense, raw.LegacyOmnidirectionalDefense, &c.OmnidirectionalDefense); err != nil {
 		return err
 	}
@@ -472,71 +474,6 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 func DefaultConfig() *Config {
 	cfg := &Config{
 		RandomDroneRefreshInterval: 1800,
-		PredefinedDrones:           []PredefinedDrone{
-			// {
-			// 	Serial:   "Tm11AGd802DpIv",
-			// 	Model:    "Autel_type2",
-			// 	Freq:     708.64,
-			// 	RSSI:     -76,
-			// 	DroneGPS: GPS{Lat: 31.255322, Lng: 121.435805},
-			// 	PilotGPS: GPS{Lat: 31.17249, Lng: 121.509564},
-			// 	Type:     "RID",
-			// },
-			// {
-			// 	Serial:   "Gl92rjO756XUcG",
-			// 	Model:    "Lightbridge type2",
-			// 	Freq:     1581.84,
-			// 	RSSI:     -74,
-			// 	DroneGPS: GPS{Lat: 31.178708, Lng: 121.465696},
-			// 	PilotGPS: GPS{Lat: 31.220948, Lng: 121.480806},
-			// 	Type:     "RID",
-			// },
-			// {
-			// 	Serial:   "Ys39YBI809RrmD",
-			// 	Model:    "PAL Analog",
-			// 	Freq:     1732.28,
-			// 	RSSI:     -76,
-			// 	DroneGPS: GPS{Lat: 31.295621, Lng: 121.401178},
-			// 	PilotGPS: GPS{Lat: 31.22873, Lng: 121.408957},
-			// 	Type:     "RID",
-			// },
-			// {
-			// 	Serial:   "1581F6A9B234C005DA2E",
-			// 	Model:    "DJI Mini 3 Pro",
-			// 	Freq:     2437.0,
-			// 	RSSI:     -72,
-			// 	DroneGPS: GPS{Lat: 31.2320, Lng: 121.4750},
-			// 	PilotGPS: GPS{Lat: 31.2315, Lng: 121.4745},
-			// 	Type:     "DID",
-			// },
-			// {
-			// 	Serial:   "1581F7Z8C456D789EB3F",
-			// 	Model:    "DJI_O3+",
-			// 	Freq:     5800.0,
-			// 	RSSI:     -78,
-			// 	DroneGPS: GPS{Lat: 31.2380, Lng: 121.4820},
-			// 	PilotGPS: GPS{Lat: 31.2375, Lng: 121.4815},
-			// 	Type:     "DID",
-			// },
-			// {
-			// 	Serial:   "WALK001XY",
-			// 	Model:    "Walksnail",
-			// 	Freq:     5658.0,
-			// 	RSSI:     -68,
-			// 	DroneGPS: GPS{Lat: 31.2260, Lng: 121.4700},
-			// 	PilotGPS: GPS{Lat: 31.2255, Lng: 121.4695},
-			// 	Type:     "AUTO",
-			// },
-			// {
-			// 	Serial:   "1581F8M9N678P012QC4G",
-			// 	Model:    "DJI_O4",
-			// 	Freq:     5950.0,
-			// 	RSSI:     -71,
-			// 	DroneGPS: GPS{Lat: 31.2340, Lng: 121.4780},
-			// 	PilotGPS: GPS{Lat: 31.2335, Lng: 121.4775},
-			// 	Type:     "AUTO",
-			// },
-		},
 		MaxDirectionChange:         120.0,
 		MaxDistanceFromCenterPoint: 100.0,
 		CenterPoint: GPS{
@@ -545,6 +482,7 @@ func DefaultConfig() *Config {
 		},
 		MinPushSpeed: 300,
 		MaxPushSpeed: 1000,
+		GPS:          GPSConfig{Enabled: true, Port: DefaultGPSPort},
 		Analysis: AnalysisConfig{
 			Enabled:                true,
 			DeviceID:               "3000",
@@ -563,37 +501,14 @@ func DefaultConfig() *Config {
 			Port:              9024,
 			HeartbeatInterval: 5,
 		},
-		Detections: []DetectionConfig{
-			{
-				Enabled:           true,
-				DeviceID:          2000,
-				DroneCount:        3,
-				Host:              "0.0.0.0",
-				Port:              9024,
-				HeartbeatInterval: 5,
-			},
-			{
-				Enabled:           true,
-				DeviceID:          2001,
-				DroneCount:        3,
-				Host:              "0.0.0.0",
-				Port:              9026,
-				HeartbeatInterval: 5,
-			},
-			{
-				Enabled:           true,
-				DeviceID:          2002,
-				DroneCount:        3,
-				Host:              "0.0.0.0",
-				Port:              9028,
-				HeartbeatInterval: 5,
-			},
-		},
 		FPV: BaseConfig{
-			Enabled:  true,
-			DeviceID: 2000,
-			Hosts:    []string{"127.0.0.1"},
-			Port:     10000,
+			Enabled:     true,
+			DeviceID:    2000,
+			Hosts:       []string{"127.0.0.1"},
+			Port:        10000,
+			RTSPEnabled: true,
+			RTSPPort:    DefaultFPVRTSPPort,
+			VideoPreset: DefaultFPVPreset,
 		},
 		OmnidirectionalDefense: OmnidirectionalDefenseConfig{
 			Enabled:  true,
@@ -637,21 +552,14 @@ func defaultPrecisionDFConfig() PrecisionDFConfig {
 	}
 }
 
-var globalConfig *Config
-
-// SetGlobalConfig 直接设置全局配置（供外部调用，如 Wails UI）
-func SetGlobalConfig(cfg *Config) {
-	globalConfig = cfg
-}
-
 // LoadConfig 从文件加载配置
 func LoadConfig(configPath string) (*Config, error) {
 	// 如果配置文件不存在，创建默认配置文件
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		fmt.Printf("配置文件不存在，创建默认配置文件: %s\n", configPath)
 		if err := createDefaultConfigFile(configPath); err != nil {
 			return nil, fmt.Errorf("创建默认配置文件失败: %v", err)
 		}
+		simlog.New("config", "配置").Info("已创建默认配置", "path", configPath)
 	}
 
 	// 读取配置文件
@@ -670,16 +578,18 @@ func LoadConfig(configPath string) (*Config, error) {
 		return nil, fmt.Errorf("配置验证失败: %v", err)
 	}
 
-	globalConfig = config
 	return config, nil
 }
 
-// GetConfig 获取全局配置
-func GetConfig() *Config {
-	if globalConfig == nil {
-		return DefaultConfig()
+// MarshalScene keeps the legacy target list usable by older readers without
+// persisting a third, stale copy of deleted targets. Only a fully migrated
+// scene can stop using the root list as a fallback for the missing profile.
+// Take a value copy so saving does not change the editor or running sessions.
+func MarshalScene(cfg Config) ([]byte, error) {
+	if cfg.DetectionTargets != nil && cfg.AnalysisTargets != nil {
+		cfg.PredefinedDrones = cfg.DetectionTargets.PredefinedDrones
 	}
-	return globalConfig
+	return json.MarshalIndent(cfg, "", "  ")
 }
 
 // SaveConfig 保存配置到文件
@@ -694,7 +604,7 @@ func SaveConfig(config *Config, configPath string) error {
 		return fmt.Errorf("创建配置目录失败: %v", err)
 	}
 
-	data, err := json.MarshalIndent(config, "", "  ")
+	data, err := MarshalScene(*config)
 	if err != nil {
 		return fmt.Errorf("序列化配置失败: %v", err)
 	}
@@ -703,7 +613,6 @@ func SaveConfig(config *Config, configPath string) error {
 		return fmt.Errorf("写入配置文件失败: %v", err)
 	}
 
-	globalConfig = config
 	return nil
 }
 
@@ -719,68 +628,55 @@ func validateConfig(config *Config) error {
 		return fmt.Errorf("配置不能为空")
 	}
 
-	// 验证刷新间隔
-	if config.RandomDroneRefreshInterval < 0 {
-		return fmt.Errorf("随机无人机刷新间隔不能为负数")
+	// A migrated scene can have inactive legacy settings. Validate only the
+	// values actually used by an enabled module or its legacy fallback.
+	root := config.targets()
+	if config.FPV.Enabled || config.OmnidirectionalDefense.Enabled {
+		if err := root.validateTiming(); err != nil {
+			return err
+		}
 	}
-
-	// 验证最大方向变化
-	if config.MaxDirectionChange < 0 || config.MaxDirectionChange > 360 {
-		return fmt.Errorf("最大方向变化必须在0到360度之间")
+	if config.PrecisionDF.Enabled {
+		if err := root.validateCenter(); err != nil {
+			return err
+		}
 	}
-
-	// 验证最大距离中心点距离
-	if config.MaxDistanceFromCenterPoint <= 0 {
-		return fmt.Errorf("最大距离中心点距离必须大于0")
+	if err := validateDetectionGroup(config); err != nil {
+		return err
 	}
-
-	// 验证中心点坐标
-	if config.CenterPoint.Lat < -90 || config.CenterPoint.Lat > 90 {
-		return fmt.Errorf("中心点纬度必须在-90到90之间")
-	}
-	if config.CenterPoint.Lng < -180 || config.CenterPoint.Lng > 180 {
-		return fmt.Errorf("中心点经度必须在-180到180之间")
-	}
-
-	// 验证推送速度
-	if config.MinPushSpeed <= 0 {
-		return fmt.Errorf("最小推送速度必须大于0")
-	}
-	if config.MaxPushSpeed <= 0 {
-		return fmt.Errorf("最大推送速度必须大于0")
-	}
-	if config.MinPushSpeed > config.MaxPushSpeed {
-		return fmt.Errorf("最小推送速度不能大于最大推送速度")
+	if config.Analysis.Enabled {
+		targets := config.AnalysisTargets
+		if targets == nil {
+			targets = &root
+		}
+		if err := targets.validate(true); err != nil {
+			return fmt.Errorf("解析目标配置错误: %w", err)
+		}
 	}
 
 	// 验证Analysis配置
 	if err := validateAnalysisConfig(&config.Analysis); err != nil {
 		return fmt.Errorf("analysis配置错误: %v", err)
 	}
-
-	// 验证Detection配置
-	seenDetectionAddrs := make(map[string]int)
-	for i := range config.Detections {
-		if err := validateDetectionConfig(&config.Detections[i]); err != nil {
-			return fmt.Errorf("detection[%d]配置错误: %v", i, err)
+	if config.GPS.Enabled {
+		if err := config.resolvedGPS().validate(); err != nil {
+			return err
 		}
-		if !config.Detections[i].Enabled {
-			continue
-		}
-		addr := fmt.Sprintf("%s:%d", config.Detections[i].Host, config.Detections[i].Port)
-		if first, ok := seenDetectionAddrs[addr]; ok {
-			return fmt.Errorf("detection[%d]与detection[%d]监听地址重复: %s", i, first, addr)
-		}
-		seenDetectionAddrs[addr] = i
-	}
-
-	if err := validateJointDirection(config); err != nil {
-		return err
 	}
 
 	// 验证FPV配置
 	if err := validateBaseConfig(&config.FPV, "FPV"); err != nil {
 		return fmt.Errorf("FPV配置错误: %v", err)
+	}
+	if fpv := config.FPV; fpv.Enabled && fpv.RTSPEnabled {
+		if fpv.RTSPPort < 1 || fpv.RTSPPort > 65535 {
+			return fmt.Errorf("FPV RTSP 端口必须在1-65535范围内")
+		}
+		if fpv.VideoFile == "" {
+			if err := ValidateFPVPreset(fpv.VideoPreset); err != nil {
+				return err
+			}
+		}
 	}
 
 	// 验证全向防御配置
@@ -923,12 +819,42 @@ func validateAnalysisConfig(config *AnalysisConfig) error {
 	return nil
 }
 
-// validateDetectionConfig 验证侦测模块配置
-func validateDetectionConfig(config *DetectionConfig) error {
-	if !config.Enabled {
+func validateDetectionGroup(cfg *Config) error {
+	if !Enabled(cfg, "detection") {
 		return nil
 	}
+	targets := cfg.targets()
+	if cfg.DetectionTargets != nil {
+		targets = *cfg.DetectionTargets
+	}
+	if err := targets.validate(false); err != nil {
+		return fmt.Errorf("侦测目标配置错误: %w", err)
+	}
+	for i, drone := range targets.PredefinedDrones {
+		if !validBandwidth(drone.BandwidthMHz) {
+			return fmt.Errorf("侦测目标 %d 的带宽只能设为自动、5、10、20 或 40 MHz", i+1)
+		}
+	}
+	seen := make(map[string]int)
+	for i := range cfg.Detections {
+		device := &cfg.Detections[i]
+		if !device.Enabled {
+			continue
+		}
+		if err := validateDetectionConfig(device); err != nil {
+			return fmt.Errorf("detection[%d]配置错误: %w", i, err)
+		}
+		addr := fmt.Sprintf("%s:%d", device.Host, device.Port)
+		if first, ok := seen[addr]; ok {
+			return fmt.Errorf("detection[%d]与detection[%d]监听地址重复: %s", i, first, addr)
+		}
+		seen[addr] = i
+	}
+	return validateJointDirection(cfg)
+}
 
+// validateDetectionConfig 验证侦测模块配置
+func validateDetectionConfig(config *DetectionConfig) error {
 	if config.DroneCount < 0 {
 		return fmt.Errorf("Detection模块无人机数量不能为负数")
 	}
@@ -947,6 +873,9 @@ func validateDetectionConfig(config *DetectionConfig) error {
 
 	if config.HeartbeatInterval <= 0 {
 		return fmt.Errorf("心跳间隔必须大于0秒")
+	}
+	if int64(config.HeartbeatInterval) > maxTimerSeconds {
+		return fmt.Errorf("心跳间隔过长")
 	}
 
 	return nil

@@ -3,6 +3,7 @@ package mocks
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -24,15 +25,40 @@ func (d *DroneInfo) reportFrequency() int {
 	}
 }
 
+// SetDroneProtocol changes only the active target. Its flight and reporting
+// schedule continue, and saved scene presets are left untouched.
+func (m *mockDataGenerator) SetDroneProtocol(id, protocol string) (bool, error) {
+	protocol = strings.ToUpper(strings.TrimSpace(protocol))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, drone := range m.droneList {
+		if drone.runtimeID != id {
+			continue
+		}
+		if protocol != "DID" && protocol != "RID" {
+			return true, fmt.Errorf("上报类型必须为 DID 或 RID")
+		}
+		if drone.protocol != protocol {
+			drone.protocol = protocol
+			// The previous sample carries the old format's identity and time.
+			// Show the new identity immediately without inventing a report.
+			drone.lastSample = droneSample{}
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
 func (m *mockDataGenerator) SetDroneReporting(id string, mode string, frequency int) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for index, drone := range m.droneList {
+	for _, drone := range m.droneList {
 		if drone.runtimeID != id {
 			continue
 		}
-		if !m.sampleForDrone(index, drone).positioned {
+		if !m.sampleForDrone(drone).positioned {
 			return true, fmt.Errorf("目标无定位数据")
 		}
 		switch mode {
@@ -126,6 +152,9 @@ func (r *DroneReports) Stop() {
 }
 
 func (r *DroneReports) Generate(deviceID int) fmt.Stringer {
+	if r == nil {
+		return nil
+	}
 	m := r.generator
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -137,8 +166,5 @@ func (r *DroneReports) Generate(deviceID int) fmt.Stringer {
 	}
 	drone := m.droneList[index]
 	r.last[index] = droneReportTime{id: drone.runtimeID, at: now}
-	if m.detection {
-		return m.generateDroneDetectionData(deviceID, drone, now)
-	}
 	return m.generateDroneAnalysisData(deviceID, drone, now, false)
 }

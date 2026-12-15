@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Drone Simulator
+Name[zh]=无人机模拟器
+Name[zh_CN]=无人机模拟器
+Name[fr]=Simulateur de drones
+Name[tr]=Drone Simülatörü
+Exec=drone-simulator
+Terminal=false
+Type=Application
+Icon=drone-simulator
+Categories=Development;Utility;

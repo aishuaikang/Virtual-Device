@@ -2,8 +2,9 @@ package modules
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log"
+	"io"
 	"math/rand"
 	"net"
 	"slices"
@@ -12,8 +13,7 @@ import (
 	"virtual-device-ui/internal/config"
 	"virtual-device-ui/internal/mocks"
 	"virtual-device-ui/internal/protocol"
-
-	"github.com/sourcegraph/conc"
+	"virtual-device-ui/internal/simlog"
 )
 
 // OmnidirectionalDefenseModule TCP客户端接口
@@ -59,8 +59,7 @@ func (s *omnidirectionalDefenseClientSession) write(data []byte) error {
 }
 
 type omnidirectionalDefense struct {
-	deviceId int
-	title    string
+	log *simlog.Logger
 
 	config     *config.Config
 	generator  *mocks.OmnidirectionalDefenseDataGenerator
@@ -71,12 +70,10 @@ type omnidirectionalDefense struct {
 	mu         sync.RWMutex
 }
 
-func NewOmnidirectionalDefenseModule(deviceID int) OmnidirectionalDefenseModule {
+func NewOmnidirectionalDefenseModule(cfg *config.Config, deviceID int) OmnidirectionalDefenseModule {
 	ctx, cancel := context.WithCancel(context.Background())
-	cfg := config.GetConfig()
 	module := &omnidirectionalDefense{
-		deviceId:   deviceID,
-		title:      "全向防御模块",
+		log:        ModuleTypeOmnidirectionalDefense.Logger(deviceID),
 		config:     cfg,
 		generator:  mocks.NewOmnidirectionalDefenseDataGenerator(deviceID, 10),
 		ctx:        ctx,
@@ -140,24 +137,8 @@ func (o *omnidirectionalDefense) ConnectedCount() int {
 }
 
 func (o *omnidirectionalDefense) Start() {
-	log.Printf("设备ID=%d [%s] 模块启动", o.deviceId, o.title)
-	// 立即尝试连接一次（在启动goroutine之前）
-	o.tryConnect()
-
-	var wg conc.WaitGroup
-
-	// 启动连接到多个服务端
-	wg.Go(o.connectToServers)
-
-	// 无人值守允许长时间没有控制命令；连接由实际读写错误或 Stop 清理。
-
-	// 等待context取消信号
-	<-o.ctx.Done()
-	log.Printf("[全向防御] 设备ID=%d 收到停止信号，等待goroutines结束", o.deviceId)
-
-	// 等待所有goroutines结束
-	wg.Wait()
-	log.Printf("[全向防御] 设备ID=%d 所有goroutines已结束", o.deviceId)
+	defer o.log.Flush()
+	runTCPClient(o.ctx, o.tryConnect, nil)
 }
 
 // getOrCreateSession 获取或创建客户端会话
@@ -224,23 +205,8 @@ func (o *omnidirectionalDefense) attachSessionConn(serverAddr string, session *o
 	return true
 }
 
-// connectToServers 连接到配置的服务器
-func (o *omnidirectionalDefense) connectToServers() {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-o.ctx.Done():
-			return
-		case <-ticker.C:
-			o.tryConnect()
-		}
-	}
-}
-
 // tryConnect 尝试连接到所有配置的服务器
-func (o *omnidirectionalDefense) tryConnect() {
+func (o *omnidirectionalDefense) tryConnect(workers *sync.WaitGroup) {
 	o.mu.RLock()
 	disconnected := o.simulation.FaultMode == config.OmnidirectionalDefenseFaultDisconnected
 	o.mu.RUnlock()
@@ -248,6 +214,9 @@ func (o *omnidirectionalDefense) tryConnect() {
 		return
 	}
 	for _, host := range o.config.OmnidirectionalDefense.Hosts {
+		if o.ctx.Err() != nil {
+			return
+		}
 		serverAddr := net.JoinHostPort(host, fmt.Sprintf("%d", o.config.OmnidirectionalDefense.Port))
 
 		// 检查是否已经有活跃连接
@@ -273,11 +242,9 @@ func (o *omnidirectionalDefense) tryConnect() {
 		dialer := net.Dialer{Timeout: time.Second}
 		conn, err := dialer.DialContext(o.ctx, "tcp", serverAddr)
 		if err != nil {
-			log.Printf("设备ID=%d\thost=%s\tport=%d [%s] 连接失败: %v", o.deviceId, host, o.config.OmnidirectionalDefense.Port, o.title, err)
+			o.log.DialFailed(serverAddr, err)
 			continue
 		}
-
-		log.Printf("设备ID=%d\thost=%s\tport=%d [%s] 连接成功", o.deviceId, host, o.config.OmnidirectionalDefense.Port, o.title)
 
 		session, isNew := o.getOrCreateSession(serverAddr)
 		if !isNew {
@@ -290,9 +257,8 @@ func (o *omnidirectionalDefense) tryConnect() {
 			continue
 		}
 
-		// 为每个服务器启动数据接收协程（已禁用实时上报）
-		// go o.handleReportData(serverAddr, session)  // 已注释：去掉实时上报
-		go o.handleDataReception(serverAddr, session)
+		o.log.Connected(serverAddr)
+		workers.Go(func() { o.handleDataReception(serverAddr, session) })
 	}
 }
 
@@ -338,28 +304,29 @@ func (o *omnidirectionalDefense) handleReportData(serverAddr string, session *om
 
 			// 检查 generator 是否为 nil
 			if o.generator == nil {
-				log.Printf("设备ID=%d [%s] generator 为 nil，跳过此次发送", o.deviceId, o.title)
+				o.log.Issue("数据生成器不可用", serverAddr, nil)
 				continue
 			}
 
 			// 发送模块信息上报
 			pkt := o.generator.GenerateModuleInfoPacket()
 			if pkt == nil {
-				log.Printf("设备ID=%d [%s] 生成的数据包为 nil，跳过此次发送", o.deviceId, o.title)
+				o.log.Issue("生成的数据包为空", serverAddr, nil)
 				continue
 			}
 
 			data := pkt.ToBytes()
 			if data == nil {
-				log.Printf("设备ID=%d [%s] 数据包转换字节失败，跳过此次发送", o.deviceId, o.title)
+				o.log.Issue("编码数据包失败", serverAddr, nil)
 				continue
 			}
 
 			if writeErr := session.write(data); writeErr != nil {
-				log.Printf("设备ID=%d [%s] 向 %s 发送数据失败: %v", o.deviceId, o.title, serverAddr, writeErr)
+				o.log.Issue("发送数据失败", serverAddr, writeErr)
 				o.markSessionDisconnected(serverAddr, session)
 				return
 			}
+			o.log.TX(serverAddr, "数据", len(data))
 		}
 	}
 }
@@ -379,7 +346,7 @@ func (o *omnidirectionalDefense) handleDataReception(serverAddr string, session 
 		}
 		n, readErr := connection.Read(buf)
 		if n > 0 {
-			log.Printf("[全向防御] 设备ID=%d RX %s: %X", o.deviceId, serverAddr, buf[:n])
+			o.log.RX(serverAddr, "数据", n)
 			for _, packet := range decoder.Feed(buf[:n]) {
 				if session.ctx.Err() != nil {
 					return
@@ -402,17 +369,23 @@ func (o *omnidirectionalDefense) handleDataReception(serverAddr string, session 
 				}
 				data := response.ToBytes()
 				if err := session.write(data); err != nil {
-					log.Printf("[全向防御] 设备ID=%d 向 %s 发送响应失败: %v", o.deviceId, serverAddr, err)
+					o.log.Issue("发送响应失败", serverAddr, err)
 					return
 				}
-				log.Printf("[全向防御] 设备ID=%d TX %s: %X", o.deviceId, serverAddr, data)
+				o.log.TX(serverAddr, "响应", len(data))
 			}
 		}
 		if readErr != nil {
 			if netErr, ok := readErr.(net.Error); ok && netErr.Timeout() {
 				continue
 			}
-			log.Printf("[全向防御] 设备ID=%d 从 %s 读取数据失败: %v", o.deviceId, serverAddr, readErr)
+			if session.ctx.Err() == nil {
+				if errors.Is(readErr, io.EOF) {
+					o.log.Info("对端已断开", "peer", serverAddr)
+				} else {
+					o.log.Issue("读取数据失败", serverAddr, readErr)
+				}
+			}
 			return
 		}
 	}
@@ -440,13 +413,13 @@ func (o *omnidirectionalDefense) handleCommand(packet *protocol.OmnidirectionalD
 	case protocol.CmdDownloadAddr, protocol.CmdQueryAddr:
 		response = o.generator.HandleAddressListCommand(packet)
 	default:
-		log.Printf("[全向防御] 设备ID=%d 忽略未知命令: 0x%02X", o.deviceId, packet.Cmd)
+		o.log.Issue("忽略未知命令", "", nil)
 		return nil
 	}
 	if o.simulation.FaultMode == config.OmnidirectionalDefenseFaultSilent ||
 		(o.simulation.FaultMode == config.OmnidirectionalDefenseFaultDropACK && packet.Cmd == protocol.CmdSetPower) ||
 		(o.simulation.FaultMode == config.OmnidirectionalDefenseFaultDropStatus && packet.Cmd == protocol.CmdQueryModules) {
-		log.Printf("[全向防御] 设备ID=%d 故障模式 %s 丢弃响应: Cmd=0x%02X", o.deviceId, o.simulation.FaultMode, packet.Cmd)
+		o.log.Debug("已按模拟设置跳过响应")
 		return nil
 	}
 	return response
@@ -454,8 +427,6 @@ func (o *omnidirectionalDefense) handleCommand(packet *protocol.OmnidirectionalD
 
 // Stop 停止全向防御模块
 func (o *omnidirectionalDefense) Stop() {
-	log.Printf("[全向防御] 设备ID=%d 开始停止模块", o.deviceId)
-
 	// 取消context，通知所有goroutines停止
 	o.cancel()
 
@@ -467,6 +438,4 @@ func (o *omnidirectionalDefense) Stop() {
 	for _, session := range sessions {
 		closeOmnidirectionalDefenseSession(session)
 	}
-
-	log.Printf("[全向防御] 设备ID=%d 模块已停止", o.deviceId)
 }

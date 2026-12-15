@@ -1,0 +1,273 @@
+.flight-board { container: tracks / inline-size; }
+.flight-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.flight-row .flight-item {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 8px;
+  gap: 8px;
+}
+.flight-row .flight-mini { width: min(21%, 56px); }
+.remote-launch, .remote-close {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: #a6c0dc;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 8px;
+  flex: none;
+}
+.remote-launch {
+  margin-inline-end: 3px;
+  border-color: #263d59;
+  background: #112137;
+}
+.remote-launch[data-mode="manual"] { color: var(--success-ink); border-color: #217362; }
+.remote-launch[data-mode="hover"] { color: var(--warning); border-color: #86633e; }
+.remote-launch:enabled:hover, .remote-close:hover {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  border-color: #37577b;
+}
+.remote-launch:active { transform: scale(.96); }
+.remote-target.ant-select { width: 222px; min-width: 0; height: 32px; }
+.remote-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.remote-option .flight-number, .flight-header h2 .remote-option .flight-number { display: inline-grid; }
+.remote-serial { margin-inline-start: auto; overflow-wrap: anywhere; }
+.flight-board.controlling .flight-body {
+  grid-template-columns: minmax(0, 1fr) clamp(290px, 31%, 352px);
+}
+.controlling .flight-map, .controlling .flight-pending {
+  height: auto;
+  min-height: var(--map-height);
+}
+.flight-remote {
+  --dial-size: clamp(162px, calc(100vh - 544px), 228px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-inline-start: 1px solid var(--line);
+  background: linear-gradient(168deg, #14263d, #0c1728 76%);
+}
+.remote-header, .remote-speed > div, .remote-reporting, .remote-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.remote-header { padding: 8px 9px 6px 18px; }
+.remote-header > svg { color: var(--aircraft); flex: none; }
+.remote-header h3 { font-size: 14px; font-weight: 600; }
+.remote-mode {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  gap: 6px;
+  background: #142f49;
+  color: #8dceff;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.remote-mode::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.remote-mode.manual { background: #103831; color: #59eab8; }
+.remote-mode.hover { background: #392f21; color: #ffc275; }
+.remote-steering {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 7px;
+  padding: 2px 10px 6px;
+  background: radial-gradient(closest-side, #203e6066, transparent);
+}
+.remote-hint { color: var(--muted); text-align: center; font-size: 12px; }
+.remote-dial {
+  position: relative;
+  width: var(--dial-size);
+  max-width: 100%;
+  aspect-ratio: 1;
+  color: var(--aircraft);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.remote-ring {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+  border-radius: 50%;
+  box-shadow: 0 7px 17px #02091555;
+}
+.remote-ring:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.remote-ring svg { display: block; width: 100%; pointer-events: none; }
+.remote-ring svg text { fill: #ccddf2; font-size: 13px; font-weight: 600; }
+.remote-ring[aria-disabled="true"] { cursor: default; opacity: .6; }
+.remote-centre {
+  position: absolute;
+  inset: 29%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.remote-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--aircraft);
+  border-radius: 6px;
+  pointer-events: auto;
+}
+.remote-value input {
+  width: 5.5ch;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font: 650 16px/1.4 var(--mono);
+  color: inherit;
+  text-align: right;
+  appearance: textfield;
+  -moz-appearance: textfield;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.remote-value input::-webkit-inner-spin-button, .remote-value input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.remote-value:hover, .remote-value:focus-within { box-shadow: 0 0 0 1px #4c779f; }
+.remote-value:has(:invalid) { color: var(--danger); }
+.remote-centre .remote-value { gap: 1px; font-size: 16px; }
+.remote-centre input { font-size: clamp(15px, calc(var(--dial-size) / 10.5), 21px); text-align: center; }
+.remote-centre .remote-value span { pointer-events: none; }
+.remote-actions { padding: 7px 18px 14px; }
+.remote-speed > div { justify-content: space-between; font-size: 13px; }
+.remote-speed small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  margin: -5px 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+.remote-speed .remote-value {
+  font: 12px var(--mono);
+  padding: 2px 7px 2px 1px;
+  background: #081629;
+  border: 1px solid #2c4563;
+}
+.remote-speed input[type="range"] {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 2px 0 9px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  --rail: linear-gradient(to right, var(--aircraft) 0 var(--fill), #2b425d var(--fill) 100%);
+}
+.remote-speed input[type="range"]::-webkit-slider-runnable-track {
+  background: var(--rail);
+  height: 5px;
+  border-radius: 4px;
+}
+.remote-speed input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: var(--aircraft);
+  border: 2px solid #daf1ff;
+  box-shadow: 0 1px 6px #021022;
+}
+.remote-buttons button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.3;
+}
+.remote-buttons .remote-hold {
+  flex: 1;
+  color: #eaf7ff;
+  background: linear-gradient(110deg, #1b64c6, #2273d4);
+  border: 1px solid #4489e3;
+}
+.remote-auto {
+  flex: 1.35;
+  color: #c7e3ff;
+  background: #152942;
+  border: 1px solid #345476;
+}
+.remote-buttons button:enabled:hover { filter: brightness(1.16); }
+.remote-buttons button:disabled { opacity: .52; }
+.remote-reporting {
+  justify-content: space-between;
+  padding: 11px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.remote-reporting .ant-select { min-width: 0; width: 56%; font-size: 12px; }
+.remote-reporting .ant-select .ant-select-selection-item { font-size: 12px; }
+@media (max-height: 685px) {
+  .remote-header { padding-block: 3px; }
+  .flight-remote { --dial-size: 148px; }
+  .remote-steering { gap: 4px; }
+  .remote-actions { padding-block: 3px 9px; }
+  .remote-reporting { padding-block: 8px; }
+}
+@container tracks (max-width: 640px) {
+  .flight-board.controlling .flight-body { grid-template-columns: minmax(0, 1fr); }
+  .controlling .flight-map, .controlling .flight-pending { min-height: clamp(178px, 26vh, 246px); }
+  .flight-remote {
+    --dial-size: clamp(132px, 41cqw, 188px);
+    display: grid;
+    grid-template-columns: 46% minmax(0, 1fr);
+    align-items: center;
+    border: 0;
+    border-top: 1px solid var(--line);
+    padding: 0;
+  }
+  .remote-header, .remote-reporting { grid-column: 1 / -1; padding-block: 6px; }
+  .remote-steering { padding: 3px 0 10px 7px; }
+  .remote-hint { font-size: 10px; }
+  .remote-actions { padding: 5px 12px 12px; }
+  .remote-buttons { display: grid; gap: 6px; }
+  .remote-buttons button { min-height: 34px; padding: 6px; font-size: 12px; }
+  .remote-speed > div { flex-wrap: wrap; gap: 2px; font-size: 12px; }
+  .remote-speed .remote-value input { width: 4.7ch; font-size: 14px; }
+  .remote-speed input[type="range"] { margin: 2px 0 4px; }
+  .remote-reporting .ant-select { width: 60%; }
+  .remote-serial { margin-inline-start: 0; }
+}

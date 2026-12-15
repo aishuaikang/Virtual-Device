@@ -1,4 +1,8 @@
-build/bin
-node_modules
-frontend/dist
+/.task/
+/bin/
+/build/bin/
+/build/windows/installer/MicrosoftEdgeWebview2Setup.exe
+/wails_windows_*.syso
+node_modules/
+frontend/dist/
 .DS_Store

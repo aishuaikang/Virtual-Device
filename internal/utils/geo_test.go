@@ -292,3 +292,16 @@ func BenchmarkCalculateDestination(b *testing.B) {
 		CalculateDestination(31.230400, 121.473700, 1000, 45)
 	}
 }
+
+func TestDestinationAtPolesAndDateLine(t *testing.T) {
+	for _, tc := range []struct{ lat, lng, distance, bearing float64 }{
+		{0, 179.9999, 500, 90}, {0, -179.9999, 500, 270},
+		{90, 180, 0.2, 15}, {-90, 0, 2, 240}, {89.9999999, 90, 1, 0},
+	} {
+		lat, lng := CalculateDestination(tc.lat, tc.lng, tc.distance, tc.bearing)
+		d := CalculateDistance(tc.lat, tc.lng, lat, lng)
+		if math.IsNaN(d) || math.Abs(d-tc.distance) > 1e-5 || math.Abs(lat) > 90 || math.Abs(lng) > 180 {
+			t.Fatalf("destination of %+v: lat=%g lng=%g distance=%g", tc, lat, lng, d)
+		}
+	}
+}

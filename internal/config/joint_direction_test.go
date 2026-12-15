@@ -5,11 +5,12 @@ import (
 	"math"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
 func jointDirectionTestConfig() *Config {
-	cfg := DefaultConfig()
+	cfg := threeDetectorConfig()
 	cfg.JointDirection = JointDirectionConfig{
 		Enabled: true, HopIntervalMS: 1500,
 		Targets: []JointDirectionTarget{{
@@ -25,8 +26,6 @@ func jointDirectionTestConfig() *Config {
 }
 
 func TestJointDirectionConfigRoundTrip(t *testing.T) {
-	original := GetConfig()
-	t.Cleanup(func() { SetGlobalConfig(original) })
 	cfg := jointDirectionTestConfig()
 	path := filepath.Join(t.TempDir(), "scenario.json")
 	if err := SaveConfig(cfg, path); err != nil {
@@ -57,7 +56,8 @@ func TestJointDirectionConfigValidation(t *testing.T) {
 		{"missing targets", func(c *Config) { c.JointDirection.Targets = nil }},
 		{"zero hop interval", func(c *Config) { c.JointDirection.HopIntervalMS = 0 }},
 		{"long hop interval", func(c *Config) { c.JointDirection.HopIntervalMS = 60001 }},
-		{"empty model", func(c *Config) { c.JointDirection.Targets[0].Model = "  " }},
+		{"oversize model", func(c *Config) { c.JointDirection.Targets[0].Model = strings.Repeat("x", 65) }},
+		{"control at edge", func(c *Config) { c.JointDirection.Targets[0].Model = "O4\n" }},
 		{"injected fields", func(c *Config) { c.JointDirection.Targets[0].Model = "O4, freq=2000" }},
 		{"missing frequencies", func(c *Config) { c.JointDirection.Targets[0].Frequencies = nil }},
 		{"negative frequency", func(c *Config) { c.JointDirection.Targets[0].Frequencies[0] = -1 }},
@@ -88,6 +88,22 @@ func TestJointDirectionConfigValidation(t *testing.T) {
 	cfg.JointDirection.Targets = nil
 	if err := ValidateConfig(cfg); err != nil {
 		t.Fatalf("disabled scenario must not affect normal mode: %v", err)
+	}
+}
+
+func TestJointSignalMigration(t *testing.T) {
+	for input, want := range map[string]string{
+		"O4": "DJI_O4_type", " dji_OC123_20M ": "DJI_OC123 20M",
+		"Walksnail": "Walksnail", "Demo": "DJI_ID", "  ": "DJI_ID",
+	} {
+		cfg := jointDirectionTestConfig()
+		cfg.JointDirection.Targets[0].Model = input
+		if err := ValidateConfig(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.JointDirection.Targets[0].Model; got != want {
+			t.Errorf("joint signal %q became %q, want %q", input, got, want)
+		}
 	}
 }
 
@@ -175,5 +191,30 @@ func TestJointDirectionLiveUpdateValidation(t *testing.T) {
 				t.Fatalf("update error = %v, wantErr = %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestAddingDetectorsExtendsJointSettingsWithoutChangingExistingSamples(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.JointDirection.Enabled = true
+	cfg.JointDirection.Targets = []JointDirectionTarget{{
+		Model: "Demo", Frequencies: []float64{5800},
+		Faces: []JointDirectionSample{{DeviceID: cfg.Detection.DeviceID, Reporting: true, RSSI: -60}},
+	}}
+	first := cfg.JointDirection.Targets[0].Faces[0]
+	for n := 1; n <= 3; n++ {
+		if n > 1 {
+			device := cfg.Detections[n-2]
+			device.DeviceID++
+			device.Port += 2
+			cfg.Detections = append(cfg.Detections, device)
+		}
+		if err := ValidateConfig(cfg); err != nil {
+			t.Fatalf("validation failed with %d devices: %v", n, err)
+		}
+		faces := cfg.JointDirection.Targets[0].Faces
+		if len(faces) != n || faces[0] != first || faces[n-1].DeviceID != cfg.Detections[n-1].DeviceID {
+			t.Fatalf("unexpected samples for %d devices: %+v", n, faces)
+		}
 	}
 }

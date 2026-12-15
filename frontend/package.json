@@ -10,7 +10,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@types/leaflet": "^1.9.21",
+    "@wailsio/runtime": "3.0.0",
     "antd": "^5.27.6",
     "i18next": "^25.10.9",
     "leaflet": "^1.9.4",
@@ -19,10 +19,11 @@
     "react-i18next": "^16.6.6"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.21",
     "@types/react": "^18.0.17",
     "@types/react-dom": "^18.0.6",
-    "@vitejs/plugin-react": "^2.0.1",
+    "@vitejs/plugin-react": "^6.0.0",
     "typescript": "^6.0.2",
-    "vite": "^3.0.7"
+    "vite": "^8.2.4"
   }
 }

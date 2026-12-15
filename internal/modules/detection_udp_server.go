@@ -4,22 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math/rand"
 	"net"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"virtual-device-ui/internal/config"
 	"virtual-device-ui/internal/mocks"
+	"virtual-device-ui/internal/simlog"
 	"virtual-device-ui/internal/utils"
-
-	"github.com/sourcegraph/conc"
 )
 
 type DetectionUDPServerModule interface {
+	Prepare() error
 	Start() error
 	Stop()
 	ClientCount() int
@@ -33,25 +31,23 @@ type DetectionStatusSnapshot struct {
 
 // clientSession 客户端会话
 type clientSession struct {
-	addr                      *net.UDPAddr
-	ctx                       context.Context
-	cancel                    context.CancelFunc
-	lastSeen                  time.Time
-	isActive                  bool
-	mu                        sync.Mutex              // 保护会话的并发操作
-	isRunning                 bool                    // 标记任务是否已启动
-	lastCommand               *utils.DetectionCommand // 保存最后一次命令
-	fingerprintTraining       bool
-	trainingFrequency         int
-	savedFingerprintModel     string
-	savedFingerprintFrequency int
+	addr                *net.UDPAddr
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	lastSeen            time.Time
+	isActive            bool
+	mu                  sync.Mutex              // 保护会话的并发操作
+	isRunning           bool                    // 标记任务是否已启动
+	lastCommand         *utils.DetectionCommand // 保存最后一次命令
+	fingerprintTraining bool
 }
 
 type detectionUDPServer struct {
 	deviceId     int
-	title        string
+	log          *simlog.Logger
 	detectionCfg config.DetectionConfig
 
+	udp    udpListener
 	config *config.Config
 	mock   mocks.MockDataGenerator
 
@@ -64,14 +60,14 @@ type detectionUDPServer struct {
 	cancel                context.CancelFunc
 }
 
-func NewDetectionUDPModule(detectionCfg config.DetectionConfig, mock mocks.MockDataGenerator) DetectionUDPServerModule {
+func NewDetectionUDPModule(cfg *config.Config, detectionCfg config.DetectionConfig, mock mocks.MockDataGenerator) DetectionUDPServerModule {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &detectionUDPServer{
 		deviceId:     detectionCfg.DeviceID,
-		title:        "侦测模块_UDP服务",
+		log:          ModuleTypeDetection.Logger(detectionCfg.DeviceID),
 		detectionCfg: detectionCfg,
-		config:       config.GetConfig(),
+		config:       cfg,
 		mock:         mock,
 		clients:      make(map[string]*clientSession),
 		ctx:          ctx,
@@ -124,8 +120,8 @@ func (f *detectionUDPServer) touchSession(session *clientSession) {
 
 func (f *detectionUDPServer) Stop() {
 	f.cancel()
+	f.udp.close()
 	f.clearSessions()
-	log.Printf("设备ID=%d [%s] 模块已停止", f.deviceId, f.title)
 }
 
 func (f *detectionUDPServer) clearSessions() {
@@ -144,48 +140,56 @@ func (f *detectionUDPServer) clearSessions() {
 		session.cancel = nil
 		session.lastCommand = nil
 		session.fingerprintTraining = false
-		session.trainingFrequency = 0
 		session.mu.Unlock()
 	}
 }
 
+func (f *detectionUDPServer) Prepare() error {
+	return f.udp.prepare(f.ctx, f.detectionCfg.Host, f.detectionCfg.Port)
+}
+
 func (f *detectionUDPServer) Start() error {
-	// 只监听一个IP地址
-	resolvedAddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(f.detectionCfg.Host, strconv.Itoa(f.detectionCfg.Port)))
-	if err != nil {
-		log.Printf("设备ID=%d\thost=%s\tport=%d [%s] 解析地址失败: %v", f.deviceId, f.detectionCfg.Host, f.detectionCfg.Port, f.title, err)
-		return fmt.Errorf("解析地址失败: %v", err)
+	if err := f.Prepare(); err != nil {
+		if f.ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("启动 UDP 监听失败: %w", err)
 	}
 
-	conn, err := net.ListenUDP("udp", resolvedAddr)
-	if err != nil {
-		log.Printf("设备ID=%d\thost=%s\tport=%d [%s] 启动服务失败: %v", f.deviceId, f.detectionCfg.Host, f.detectionCfg.Port, f.title, err)
-		return fmt.Errorf("启动UDP监听失败: %v", err)
-	}
-
-	log.Printf("设备ID=%d\thost=%s\tport=%d [%s] 服务启动成功", f.deviceId, f.detectionCfg.Host, f.detectionCfg.Port, f.title)
-	f.serveUDP(conn)
+	defer f.log.Flush()
+	f.log.Info("UDP 监听就绪", "local", f.udp.conn.LocalAddr())
+	f.serveUDP(f.udp.conn)
 	return nil
 }
 
 func (f *detectionUDPServer) serveUDP(conn *net.UDPConn) {
 	defer conn.Close()
-	stopClosing := context.AfterFunc(f.ctx, func() { conn.Close() })
-	defer stopClosing()
 
-	var wg conc.WaitGroup
+	var wg sync.WaitGroup
 	wg.Go(f.cleanupInactiveClients)
 	defer func() {
 		f.cancel()
 		wg.Wait()
 	}()
 
-	f.handleUDPConnection(conn, f.detectionCfg.Host)
+	f.handleUDPConnection(conn)
+}
+
+// All datagrams, including replies and heartbeats, share the same accounting.
+// Never send the payload to the logger, even when a reply echoes a command.
+func (f *detectionUDPServer) sendDatagram(conn *net.UDPConn, addr *net.UDPAddr, kind string, payload []byte) bool {
+	n, err := conn.WriteToUDP(payload, addr)
+	if err != nil {
+		f.log.Issue("发送"+kind+"失败", addr.String(), err)
+		return false
+	}
+	f.log.TX(addr.String(), kind, n)
+	return true
 }
 
 // handleUDPConnection 处理特定 UDP 连接的数据接收
-func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn, host string) {
-	var wg conc.WaitGroup
+func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn) {
+	var wg sync.WaitGroup
 	defer func() {
 		f.clearSessions()
 		wg.Wait()
@@ -202,7 +206,7 @@ func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn, host string)
 				if f.ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 					return
 				}
-				log.Printf("[%s-%d] 从 %s 接收数据失败: %v", f.title, f.deviceId, host, err)
+				f.log.Issue("接收 UDP 数据失败", "", err)
 				continue
 			}
 			if f.ctx.Err() != nil {
@@ -210,19 +214,19 @@ func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn, host string)
 			}
 
 			addrStr := addr.String()
+			f.log.RX(addrStr, redactDetectionCommandForLog(buf[:n]), n)
 			dataStr := utils.DetectionCommandString(buf[:n])
 			if strings.TrimSpace(string(dataStr)) == "reboot" {
 				delay := rebootOfflineDuration(f.detectionCfg.RebootOfflineSeconds)
-				log.Printf("[%s-%d] 收到来自 %s 的重启命令，暂停上报 %s", f.title, f.deviceId, addrStr, delay)
+				f.log.Info("重启，暂停上报", "peer", addrStr, "delay", delay)
 				f.clearSessions()
 				wg.Wait()
 				if !waitForReboot(f.ctx, delay) {
 					return
 				}
-				log.Printf("[%s-%d] 重启完成，等待启动命令", f.title, f.deviceId)
+				f.log.Info("重启完成，等待启动命令")
 				continue
 			}
-			log.Printf("[%s-%d] 从 %s 接收到来自 %s 的数据: %s", f.title, f.deviceId, host, addrStr, redactDetectionCommandForLog(buf[:n]))
 
 			// 收到任意数据包都视为客户端活跃，避免首包解析失败时连接数一直为 0。
 			session := f.getOrCreateSession(addr)
@@ -237,34 +241,32 @@ func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn, host string)
 			}
 			command, err := dataStr.ParseCommand()
 			if err != nil {
-				log.Printf("[%s-%d-%s] 解析命令失败: %v", f.title, f.deviceId, addrStr, err)
+				// Parser errors may contain untrusted command arguments.
+				f.log.Issue("命令格式无效", addrStr, nil)
 				// 接收到后回复对方
-				conn.WriteToUDP(buf[:n], addr)
+				f.sendDatagram(conn, addr, "回显", buf[:n])
 				continue
 			}
 
 			ack := buildDetectorCommandAck(f.deviceId, strings.TrimSpace(string(dataStr)))
-			if _, err := conn.WriteToUDP([]byte(ack), addr); err != nil {
-				log.Printf("[%s-%d] 回复回执到 %s 失败: %v", f.title, f.deviceId, addrStr, err)
+			if !f.sendDatagram(conn, addr, "回执", []byte(ack)) {
 				continue
 			}
-			log.Printf("[%s-%d-%s] 已回复命令回执: %s", f.title, f.deviceId, addrStr, ack)
 
 			// 使用会话锁防止并发操作
 			session.mu.Lock()
 			if session.fingerprintTraining && session.cancel != nil {
 				session.cancel()
 				session.fingerprintTraining = false
-				session.trainingFrequency = 0
 				session.isRunning = false
 			}
 
 			if command.Action == utils.ActionStop {
 				if session.cancel != nil {
 					session.cancel()
-					log.Printf("[%s-%d-%s] 收到停止命令，停止任务", f.title, f.deviceId, addrStr)
+					f.log.Info("已停止上报", "peer", addrStr)
 				} else {
-					log.Printf("[%s-%d-%s] 收到停止命令，当前没有运行中的任务", f.title, f.deviceId, addrStr)
+					f.log.Debug("忽略重复停止命令", "peer", addrStr)
 				}
 				session.ctx = nil
 				session.cancel = nil
@@ -279,18 +281,17 @@ func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn, host string)
 			if !session.isRunning {
 				// 首次启动
 				needRestart = true
-				log.Printf("[%s-%d-%s] 首次启动任务", f.title, f.deviceId, addrStr)
+				f.log.Info("开始上报", "peer", addrStr)
 			} else if session.lastCommand != nil && command.TaskKey() != session.lastCommand.TaskKey() {
 				// 命令变化，需要重启
 				needRestart = true
-				log.Printf("[%s-%d-%s] 命令改变 (%s -> %s)，重启任务", f.title, f.deviceId, addrStr, session.lastCommand.TaskKey(), command.TaskKey())
+				f.log.Info("上报任务已更新", "peer", addrStr)
 				if session.cancel != nil {
 					session.cancel()
 					time.Sleep(10 * time.Millisecond) // 等待旧任务退出
 				}
 			} else {
 				// 相同命令，只更新时间，不重启
-				log.Printf("[%s-%d-%s] 相同命令，保持运行", f.title, f.deviceId, addrStr)
 				session.mu.Unlock()
 				continue
 			}
@@ -303,20 +304,13 @@ func (f *detectionUDPServer) handleUDPConnection(conn *net.UDPConn, host string)
 				session.isRunning = true
 				session.lastCommand = command
 
-				f.clientMu.RLock()
-				clientCount := len(f.clients)
-				f.clientMu.RUnlock()
-				log.Printf("[%s-%d-%s] 启动任务 goroutine，当前客户端总数: %d", f.title, f.deviceId, addrStr, clientCount)
-
 				// 启动心跳和命令处理 goroutine
 				wg.Go(func() {
 					f.handleHeartbeat(taskCtx, session, addr, conn)
-					log.Printf("[%s-%d-%s] 心跳 goroutine 退出", f.title, f.deviceId, addrStr)
 				})
 
 				wg.Go(func() {
 					f.handleCommand(taskCtx, session, command, addr, conn)
-					log.Printf("[%s-%d-%s] 命令处理 goroutine 退出", f.title, f.deviceId, addrStr)
 				})
 			}
 
@@ -343,7 +337,7 @@ func (f *detectionUDPServer) getOrCreateSession(addr *net.UDPAddr) *clientSessio
 			isActive: true,
 		}
 		f.clients[addrStr] = session
-		log.Printf("[%s-%d] 新客户端连接: %s, 当前客户端数: %d", f.title, f.deviceId, addrStr, len(f.clients))
+		f.log.Debug("新增客户端", "peer", addrStr, "clients", len(f.clients))
 	}
 
 	return session
@@ -369,7 +363,7 @@ func (f *detectionUDPServer) cleanupInactiveClients() {
 					session.isActive = false
 					delete(f.clients, addrStr)
 					sessionsToCancel = append(sessionsToCancel, session)
-					log.Printf("[%s-%d] 清理不活跃客户端: %s, 剩余客户端数: %d", f.title, f.deviceId, addrStr, len(f.clients))
+					f.log.Debug("客户端超时", "peer", addrStr, "clients", len(f.clients))
 				}
 			}
 			f.clientMu.Unlock()
@@ -391,7 +385,6 @@ func (f *detectionUDPServer) cleanupInactiveClients() {
 
 // handleHeartbeat 处理心跳
 func (f *detectionUDPServer) handleHeartbeat(ctx context.Context, session *clientSession, addr *net.UDPAddr, conn *net.UDPConn) {
-	addrStr := addr.String()
 	for {
 		timer := time.NewTimer(time.Duration(f.detectionCfg.HeartbeatInterval) * time.Second)
 		select {
@@ -405,8 +398,7 @@ func (f *detectionUDPServer) handleHeartbeat(ctx context.Context, session *clien
 			return
 		case <-timer.C:
 			data := f.mock.GenerateDirectionHeartbeatData(f.deviceId)
-			if _, err := conn.WriteToUDP([]byte(data.String()), addr); err != nil {
-				log.Printf("[%s-%d-%s] 发送心跳数据失败: %v", f.title, f.deviceId, addrStr, err)
+			if !f.sendDatagram(conn, addr, "心跳", []byte(data.String())) {
 				continue
 			}
 			f.touchSession(session)
@@ -416,7 +408,6 @@ func (f *detectionUDPServer) handleHeartbeat(ctx context.Context, session *clien
 
 // 处理命令
 func (f *detectionUDPServer) handleCommand(ctx context.Context, session *clientSession, command *utils.DetectionCommand, addr *net.UDPAddr, conn *net.UDPConn) {
-	addrStr := addr.String()
 	minSpeed := f.config.MinPushSpeed
 	maxSpeed := f.config.MaxPushSpeed
 	nextInterval := func() time.Duration {
@@ -424,28 +415,9 @@ func (f *detectionUDPServer) handleCommand(ctx context.Context, session *clientS
 	}
 	timer := time.NewTimer(nextInterval())
 	defer timer.Stop()
-	var flightReports *mocks.DroneReports
-	if !command.IsSpectrumAnalysis() && !command.UsesDirectionData() {
-		flightReports = mocks.NewDroneReports(f.mock)
-	}
-	defer flightReports.Stop()
 
-	sendData := func(data fmt.Stringer, regular bool) {
-		session.mu.Lock()
-		userDefinedModel := session.savedFingerprintModel
-		userDefinedFrequency := session.savedFingerprintFrequency
-		session.mu.Unlock()
-		if userDefinedModel != "" {
-			if !regular {
-				return
-			}
-			data = detectionString(fmt.Sprintf(
-				"device=%d, model=%s (user defined), freq=%.1f, rssi=-45.0,\r\n",
-				f.deviceId,
-				userDefinedModel,
-				float64(userDefinedFrequency),
-			))
-		}
+	// Saved fingerprint names belong to the library, never to the signal catalog.
+	sendData := func(data fmt.Stringer) {
 		if data == nil {
 			return
 		}
@@ -454,35 +426,25 @@ func (f *detectionUDPServer) handleCommand(ctx context.Context, session *clientS
 			if strings.TrimSpace(payload) == "" {
 				continue
 			}
-			if _, err := conn.WriteToUDP([]byte(payload), addr); err != nil {
-				log.Printf("[%s-%d-%s] 发送侦测数据失败: %v", f.title, f.deviceId, addrStr, err)
+			if !f.sendDatagram(conn, addr, "侦测数据", []byte(payload)) {
 				continue
 			}
-			log.Printf("[%s-%d-%s] 发送侦测数据: %s", f.title, f.deviceId, addrStr, payload)
 			f.touchSession(session)
 		}
 	}
 
 	for {
-		flightReady, reportingChanged := flightReports.Wait()
 		select {
 		case <-ctx.Done():
 			return
-		case <-reportingChanged:
-			continue
-		case <-flightReady:
-			sendData(flightReports.Generate(f.deviceId), false)
 		case <-timer.C:
 			if command.IsSpectrumAnalysis() {
 				data := f.mock.GenerateSpectrumFrame(command)
-				if _, err := conn.WriteToUDP(data, addr); err != nil {
-					log.Printf("[%s-%d-%s] 发送频谱分析数据失败: %v", f.title, f.deviceId, addrStr, err)
-				} else {
-					log.Printf("[%s-%d-%s] 发送频谱分析数据: len=%d band=%d-%dMHz", f.title, f.deviceId, addrStr, len(data), command.BandStart, command.BandStop)
+				if f.sendDatagram(conn, addr, "频谱数据", data) {
 					f.touchSession(session)
 				}
 			} else {
-				sendData(f.mock.GenerateDetectionData(f.deviceId, command), true)
+				sendData(f.mock.GenerateDetectionData(f.deviceId, command))
 			}
 			timer.Reset(nextInterval())
 		}

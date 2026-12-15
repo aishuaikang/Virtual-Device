@@ -8,9 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/sourcegraph/conc"
 )
 
 type fingerprintCommandKind uint8
@@ -34,10 +33,6 @@ type fingerprintCommand struct {
 	name              string
 	index             int
 }
-
-type detectionString string
-
-func (d detectionString) String() string { return string(d) }
 
 var (
 	fingerprintRawNamePattern       = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
@@ -90,11 +85,19 @@ func parseFingerprintCommand(command string) (fingerprintCommand, bool) {
 }
 
 func redactDetectionCommandForLog(data []byte) string {
-	command := strings.TrimSpace(string(data))
-	if strings.HasPrefix(command, "-setfun") {
-		return "-setfun [REDACTED]"
+	// Only known verbs may enter a log message. Unknown or malformed input
+	// can carry credentials too, including after a newline.
+	for word := range strings.FieldsSeq(string(data)) {
+		switch verb := strings.ToLower(word); verb {
+		case "-setfun":
+			return "-setfun [REDACTED]"
+		case "-train", "-save", "-list_type", "-del_type", "start", "st", "stop", "hello", "reboot":
+			return verb
+		default:
+			return "命令"
+		}
 	}
-	return command
+	return "空命令"
 }
 
 func (f *detectionUDPServer) handleFingerprintCommand(
@@ -102,14 +105,14 @@ func (f *detectionUDPServer) handleFingerprintCommand(
 	addr *net.UDPAddr,
 	session *clientSession,
 	commandText string,
-	wg *conc.WaitGroup,
+	wg *sync.WaitGroup,
 ) bool {
 	command, ok := parseFingerprintCommand(commandText)
 	if !ok {
 		return false
 	}
 	send := func(message string) {
-		if _, err := conn.WriteToUDP([]byte(message), addr); err != nil {
+		if !f.sendDatagram(conn, addr, "回执", []byte(message)) {
 			return
 		}
 		f.touchSession(session)
@@ -144,7 +147,6 @@ func (f *detectionUDPServer) handleFingerprintCommand(
 		session.isRunning = true
 		session.lastCommand = nil
 		session.fingerprintTraining = true
-		session.trainingFrequency = command.frequency
 		session.mu.Unlock()
 		wg.Go(func() { f.streamFingerprintTraining(trainingCtx, conn, addr, session, command.frequency) })
 	case fingerprintCommandSave:
@@ -161,8 +163,6 @@ func (f *detectionUDPServer) handleFingerprintCommand(
 		session.cancel = nil
 		session.isRunning = false
 		session.fingerprintTraining = false
-		session.savedFingerprintFrequency = session.trainingFrequency
-		session.savedFingerprintModel = command.name
 		session.mu.Unlock()
 
 		f.fingerprintMu.Lock()
@@ -184,20 +184,11 @@ func (f *detectionUDPServer) handleFingerprintCommand(
 			send(response)
 		}
 	case fingerprintCommandDelete:
-		var deleted string
 		f.fingerprintMu.Lock()
 		if command.index <= len(f.fingerprints) {
-			deleted = f.fingerprints[command.index-1]
 			f.fingerprints = append(f.fingerprints[:command.index-1], f.fingerprints[command.index:]...)
 		}
 		f.fingerprintMu.Unlock()
-		if deleted != "" {
-			session.mu.Lock()
-			if session.savedFingerprintModel == deleted {
-				session.savedFingerprintModel = ""
-			}
-			session.mu.Unlock()
-		}
 		if response := f.fingerprintListResponse(); response != "" {
 			send(response)
 		}
@@ -239,13 +230,13 @@ func (f *detectionUDPServer) streamFingerprintTraining(
 			sampleCount++
 			observed, confidence := fingerprintTrainingSample(frequency, sampleCount)
 			message := fmt.Sprintf("freq=%.1f, Confidence=%.3f,", observed, confidence)
-			if _, err := conn.WriteToUDP([]byte(message), addr); err != nil {
+			if !f.sendDatagram(conn, addr, "样本", []byte(message)) {
 				continue
 			}
 			f.touchSession(session)
 		case <-heartbeatTicker.C:
 			data := f.mock.GenerateDirectionHeartbeatData(f.deviceId)
-			if _, err := conn.WriteToUDP([]byte(data.String()), addr); err != nil {
+			if !f.sendDatagram(conn, addr, "心跳", []byte(data.String())) {
 				continue
 			}
 			f.touchSession(session)

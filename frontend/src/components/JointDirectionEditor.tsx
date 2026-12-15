@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Select } from "antd";
-import { config } from "../../wailsjs/go/models";
+import { config } from "../models";
 import {
   adjustJointRSSI,
   createJointTarget,
   faceRSSI,
 } from "../jointDirection";
 import { ClearableNumberInput, ClearableTextInput } from "./ClearableInput";
-import { Field, NumberField, TextField, Toggle } from "./ConfigFields";
+import { Field, NumberField, Toggle } from "./ConfigFields";
+import TargetNameField, { useTargetCatalog } from "./TargetNameField";
 import Icon from "./Icon";
 import JointDirectionRadar from "./JointDirectionRadar";
 
@@ -75,6 +76,7 @@ export default function JointDirectionEditor({
   live: boolean;
 }) {
   const { t } = useTranslation();
+  const catalog = useTargetCatalog();
   const samplesDisabled = disabled && !live;
   const [selected, setSelected] = useState(0);
   const targets = settings.targets ?? [];
@@ -200,8 +202,7 @@ export default function JointDirectionEditor({
           {target && (
             <>
               <div className="form-grid">
-                <TextField
-                  label={t("config.model")}
+                <TargetNameField mode="detection" catalog={catalog} required
                   value={target.model}
                   onChange={(model) => patchTarget({ model })}
                   disabled={disabled}

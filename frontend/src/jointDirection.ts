@@ -1,4 +1,4 @@
-import { config } from "../wailsjs/go/models";
+import { config } from "./models";
 
 export function faceRSSI(index: number, count: number, peak: number) {
   const distance = Math.min(
@@ -32,7 +32,7 @@ export function createJointTarget(
 ) {
   const base = 5800 + index * 50;
   return new config.JointDirectionTarget({
-    model: "O4",
+    model: "DJI_O4_type",
     frequencies: [base, base + 3, base - 2, base + 6],
     faces: items.map((item, i) => ({
       deviceID: item.deviceID,

@@ -1,0 +1,21 @@
+name: drone-simulator
+arch: ${GOARCH}
+platform: linux
+section: utils
+version: "1.0.0"
+maintainer: ask
+description: Drone Simulator
+replaces:
+  - virtual-device-ui
+conflicts:
+  - virtual-device-ui
+contents:
+  - src: ./bin/drone-simulator
+    dst: /usr/bin/drone-simulator
+  - src: ./build/appicon.png
+    dst: /usr/share/icons/hicolor/1024x1024/apps/drone-simulator.png
+  - src: ./build/linux/drone-simulator.desktop
+    dst: /usr/share/applications/drone-simulator.desktop
+depends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4

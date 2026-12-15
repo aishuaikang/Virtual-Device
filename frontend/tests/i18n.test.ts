@@ -16,19 +16,21 @@ function flatten(value: object, prefix = ""): Record<string, string> {
   }));
 }
 
-function loadLanguage(configured: string, saved: string, browserLanguages = ["en-US"], next = "fr") {
+function loadLanguage(configured: string, saved: string, browserLanguages = ["en-US"], next = "fr", legacy = "") {
   const modulePath = new URL("../src/i18n/index.ts", import.meta.url).href;
   const result = Bun.spawnSync({
     cmd: [process.execPath, "-e", `
-      let saved = ${JSON.stringify(saved)};
+      const storage = new Map([["virtual-device-ui.lang", ${JSON.stringify(legacy)}]]);
+      if (${JSON.stringify(saved)}) storage.set("drone-simulator.lang", ${JSON.stringify(saved)});
       globalThis.window = {
-        localStorage: { getItem: () => saved, setItem: (_, value) => { saved = value; } },
+        localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
         navigator: { language: ${JSON.stringify(browserLanguages[0])}, languages: ${JSON.stringify(browserLanguages)} },
       };
       const m = await import(${JSON.stringify(modulePath)});
       const initial = m.getCurrentLanguage();
       await m.changeLanguage(${JSON.stringify(next)});
-      console.log(JSON.stringify({ available: m.AVAILABLE_LANGUAGES, initial, current: m.getCurrentLanguage(), saved }));
+      console.log(JSON.stringify({ available: m.AVAILABLE_LANGUAGES, initial, current: m.getCurrentLanguage(),
+        saved: storage.get("drone-simulator.lang"), legacy: storage.get("virtual-device-ui.lang") }));
     `],
     env: { ...process.env, VITE_APP_LANGUAGES: configured },
   });
@@ -37,6 +39,41 @@ function loadLanguage(configured: string, saved: string, browserLanguages = ["en
 }
 
 describe("simulator internationalization", () => {
+  test("the product name matches the selected language", () => {
+    expect([zh, en, fr, tr].map(resource => resource.app.title)).toEqual([
+      "无人机模拟器", "Drone Simulator", "Simulateur de drones", "Drone Simülatörü",
+    ]);
+  });
+
+  test("upgrades read the old language until a new preference is saved", () => {
+    expect(loadLanguage("", "", ["en-US"], "fr", "tr")).toMatchObject({
+      initial: "tr", current: "fr", saved: "fr", legacy: "tr",
+    });
+    expect(loadLanguage("", "zh", ["en-US"], "fr", "tr").initial).toBe("zh");
+  });
+
+  test("FPV RTSP errors lead to the video settings without changing other port errors", () => {
+    const listen = "fpv: FPV RTSP 监听 127.0.0.1:554 失败: ";
+    expect(errorReason("FPV RTSP 端口必须在1-65535范围内")).toBe("fpv.badPort");
+    expect(errorReason(listen + "bind: address already in use")).toBe("fpv.inUse");
+    expect(errorReason(listen + "bind: permission denied")).toBe("fpv.permission");
+    expect(errorReason(listen + "unknown error")).toBe("fpv.listen");
+    expect(errorReason("bind: address already in use")).toBe("errors.addressInUse");
+    expect(errorReason("bind: permission denied")).toBe("errors.permission");
+  });
+  test("FPV source errors take priority over generic system errors", () => {
+    expect(errorReason("fpv: FPV 视频预设无效")).toBe("fpv.invalidPreset");
+    expect(errorReason("fpv: FPV 视频文件无法读取: open video.mp4: permission denied")).toBe("fpv.unreadable");
+    expect(errorReason("fpv: FPV 视频需要 FFmpeg: executable file not found")).toBe("fpv.needsFFmpeg");
+    expect(errorReason("fpv: FPV 视频格式不支持: timeout")).toBe("fpv.unsupported");
+  });
+  test("station setup errors point to the relevant GPS fields", () => {
+    expect(errorReason("gps: GPS 本机 IP 不可用: 192.0.2.1")).toBe("gps.badSource");
+    expect(errorReason("GPS 平台地址无效")).toBe("gps.badServer");
+    expect(errorReason("GPS 端口必须在 1 到 65535 之间")).toBe("gps.badServer");
+    expect(errorReason("GPS 站点坐标无效")).toBe("gps.badPosition");
+    expect(errorReason("GPS 海拔无效")).toBe("gps.badPosition");
+  });
   const english = flatten(en);
   for (const [language, resource] of Object.entries(messages)) {
     test(`${language} covers every message and preserves its parameters`, () => {

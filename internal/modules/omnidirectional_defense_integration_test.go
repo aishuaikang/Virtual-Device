@@ -17,12 +17,9 @@ func TestOmnidirectionalDefenseTCPReconnectRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	previous := config.GetConfig()
-	defer config.SetGlobalConfig(previous)
 	cfg := config.DefaultConfig()
 	cfg.OmnidirectionalDefense.Port = listener.Addr().(*net.TCPAddr).Port
-	config.SetGlobalConfig(cfg)
-	module := NewOmnidirectionalDefenseModule(cfg.OmnidirectionalDefense.DeviceID)
+	module := NewOmnidirectionalDefenseModule(cfg, cfg.OmnidirectionalDefense.DeviceID)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

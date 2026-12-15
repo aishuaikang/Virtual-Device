@@ -26,14 +26,33 @@ type JointDirectionSample struct {
 	RSSI      float64 `json:"rssi"`
 }
 
+// Joint targets require a concrete label. Keep malformed input for validation,
+// and migrate unsupported names from older scenes to the first editor option.
+func normalizeJointSignal(label string) string {
+	if !safeTargetLabel(label) || len(strings.TrimSpace(label)) > 64 {
+		return label
+	}
+	if signal := CanonicalSignal(label); signal != "" {
+		return signal
+	}
+	return DetectionSignalTypes()[0]
+}
+
 func normalizeJointDirection(c *Config) {
+	if len(c.JointDirection.Targets) == 0 {
+		c.JointDirection.Targets = nil
+		return
+	}
 	order := make(map[int]int, len(c.Detections))
 	for i, detector := range c.Detections {
 		order[detector.DeviceID] = i + 1
 	}
 	for i := range c.JointDirection.Targets {
 		target := &c.JointDirection.Targets[i]
-		target.Model = strings.TrimSpace(target.Model)
+		target.Model = normalizeJointSignal(target.Model)
+		if len(target.Frequencies) == 0 {
+			target.Frequencies = nil
+		}
 		seen := make(map[int]bool, len(target.Faces))
 		for _, face := range target.Faces {
 			seen[face.DeviceID] = true
@@ -91,8 +110,8 @@ func validateJointDirection(c *Config) error {
 		devices[detector.DeviceID] = true
 	}
 	for i, target := range c.JointDirection.Targets {
-		if target.Model == "" || len(target.Model) > 64 || strings.ContainsAny(target.Model, ",=\r\n") {
-			return fmt.Errorf("联合测向目标[%d]型号不能为空、超过64字节或包含逗号、等号、换行", i+1)
+		if CanonicalSignal(target.Model) == "" {
+			return fmt.Errorf("联合测向目标[%d]的信号类型无效，不能超过64字节或包含逗号、等号或控制字符", i+1)
 		}
 		if len(target.Frequencies) == 0 {
 			return fmt.Errorf("联合测向目标[%d]至少需要一个频点", i+1)

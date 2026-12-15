@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math"
 	"math/rand"
 	"net"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"virtual-device-ui/internal/protocol"
+	"virtual-device-ui/internal/simlog"
 )
 
 const directionalDefenseMaxFrameSize = 4096
@@ -107,6 +107,7 @@ type directionalDefensePTZ struct {
 }
 
 type directionalDefense struct {
+	log           *simlog.Logger
 	ctx           context.Context
 	cancel        context.CancelFunc
 	listener      net.Listener
@@ -146,6 +147,7 @@ func NewDirectionalDefenseModule(listenAddress string, responseDelay time.Durati
 		displayAddress = listener.Addr().String()
 	}
 	module := &directionalDefense{
+		log:             ModuleTypeDirectionalDefense.Logger(),
 		ctx:             ctx,
 		cancel:          cancel,
 		listener:        listener,
@@ -174,17 +176,18 @@ func NewDirectionalDefenseModule(listenAddress string, responseDelay time.Durati
 }
 
 func (module *directionalDefense) Start() {
+	defer module.log.Flush()
 	module.mu.Lock()
 	module.listening = true
 	module.mu.Unlock()
-	log.Printf("[定向防御] 模拟器开始监听 address=%s delay=%s", module.listenAddress, module.responseDelay)
+	module.log.Info("TCP 监听就绪", "local", module.listenAddress)
 
 	for {
 		connection, err := module.listener.Accept()
 		if err != nil {
 			if module.ctx.Err() == nil {
 				module.recordError(fmt.Errorf("accept directional defense client: %w", err))
-				log.Printf("[定向防御] 接收客户端失败 error=%v", err)
+				module.log.Error("接收连接失败", "err", err)
 			}
 			break
 		}
@@ -203,14 +206,13 @@ func (module *directionalDefense) Start() {
 	module.mu.Lock()
 	module.listening = false
 	module.mu.Unlock()
-	log.Printf("[定向防御] 模拟器已停止")
 }
 
 func (module *directionalDefense) Stop() {
 	module.stopOnce.Do(func() {
 		module.cancel()
 		if err := module.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			log.Printf("[定向防御] 关闭监听失败 error=%v", err)
+			module.log.Warn("关闭监听失败", "err", err)
 		}
 
 		module.mu.Lock()
@@ -221,7 +223,7 @@ func (module *directionalDefense) Stop() {
 		module.mu.Unlock()
 		for _, connection := range connections {
 			if err := connection.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-				log.Printf("[定向防御] 关闭客户端连接失败 remote=%s error=%v", connection.RemoteAddr(), err)
+				module.log.Warn("关闭连接失败", "peer", connection.RemoteAddr(), "err", err)
 			}
 		}
 	})
@@ -238,7 +240,7 @@ func (module *directionalDefense) registerConnection(connection net.Conn) bool {
 	module.connections[connection] = remoteAddress
 	module.lastActivityAt = time.Now()
 	module.mu.Unlock()
-	log.Printf("[定向防御] 客户端已连接 remote=%s", remoteAddress)
+	module.log.Debug("客户端已连接", "peer", remoteAddress)
 	return true
 }
 
@@ -249,9 +251,9 @@ func (module *directionalDefense) unregisterConnection(connection net.Conn) {
 	module.lastActivityAt = time.Now()
 	module.mu.Unlock()
 	if err := connection.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		log.Printf("[定向防御] 关闭客户端连接失败 remote=%s error=%v", remoteAddress, err)
+		module.log.Issue("关闭连接失败", remoteAddress, err)
 	}
-	log.Printf("[定向防御] 客户端已断开 remote=%s", remoteAddress)
+	module.log.Debug("客户端已断开", "peer", remoteAddress)
 }
 
 func (module *directionalDefense) handleConnection(connection net.Conn) {
@@ -272,15 +274,15 @@ func (module *directionalDefense) handleConnection(connection net.Conn) {
 				return
 			}
 			module.recordError(fmt.Errorf("read directional defense frame from %s: %w", remoteAddress, err))
-			log.Printf("[定向防御] 读取报文失败 remote=%s error=%v", remoteAddress, err)
+			module.log.Issue("读取报文失败", remoteAddress, err)
 			return
 		}
 
-		log.Printf("[定向防御] RX remote=%s frame=%s", remoteAddress, formatDirectionalDefenseHex(raw))
+		module.log.RX(remoteAddress, "请求", len(raw))
 		frame, err := protocol.ParseDirectionalDefenseFrame(raw)
 		if err != nil {
 			module.recordReceivedFrame(err)
-			log.Printf("[定向防御] 解析报文失败 remote=%s error=%v", remoteAddress, err)
+			module.log.Issue("解析报文失败", remoteAddress, err)
 			continue
 		}
 
@@ -288,7 +290,7 @@ func (module *directionalDefense) handleConnection(connection net.Conn) {
 		responses, err := module.handleFrame(frame)
 		if err != nil {
 			module.recordError(err)
-			log.Printf("[定向防御] 处理命令失败 remote=%s command=0x%02X error=%v", remoteAddress, frame.Command, err)
+			module.log.Issue("处理命令失败", remoteAddress, err)
 			continue
 		}
 
@@ -298,11 +300,11 @@ func (module *directionalDefense) handleConnection(connection net.Conn) {
 			}
 			if _, err := connection.Write(response); err != nil {
 				module.recordError(fmt.Errorf("write directional defense response to %s: %w", remoteAddress, err))
-				log.Printf("[定向防御] 发送回执失败 remote=%s error=%v", remoteAddress, err)
+				module.log.Issue("发送回执失败", remoteAddress, err)
 				return
 			}
 			module.recordSentFrame()
-			log.Printf("[定向防御] TX remote=%s frame=%s", remoteAddress, formatDirectionalDefenseHex(response))
+			module.log.TX(remoteAddress, "响应", len(response))
 		}
 	}
 }
@@ -858,14 +860,6 @@ func isDirectionalDefenseNarrowbandAddress(address byte) bool {
 
 func formatDirectionalDefenseAddress(address byte) string {
 	return fmt.Sprintf("0x%02X", address)
-}
-
-func formatDirectionalDefenseHex(data []byte) string {
-	parts := make([]string, len(data))
-	for index, value := range data {
-		parts[index] = fmt.Sprintf("%02X", value)
-	}
-	return strings.Join(parts, " ")
 }
 
 func roundDirectionalDefense(value float64) float64 {

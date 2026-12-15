@@ -5,7 +5,7 @@ import en from './en';
 import tr from './tr';
 import fr from './fr';
 
-const LANG_KEY = 'virtual-device-ui.lang';
+const LANG_KEY = 'drone-simulator.lang';
 export const SUPPORTED_LANGUAGES = ['zh', 'en', 'tr', 'fr'] as const;
 export type SupportedLanguage = typeof SUPPORTED_LANGUAGES[number];
 export const LANGUAGE_LABELS: Record<SupportedLanguage, string> = {
@@ -31,7 +31,7 @@ function resolveInitialLanguage() {
     return DEFAULT_LANGUAGE;
   }
 
-  const saved = window.localStorage.getItem(LANG_KEY);
+  const saved = window.localStorage.getItem(LANG_KEY) ?? window.localStorage.getItem('virtual-device-ui.lang');
   if (saved && isAvailableLanguage(saved)) {
     return saved;
   }
@@ -57,6 +57,11 @@ i18n.use(initReactI18next).init({
 });
 
 if (typeof window !== 'undefined') {
+  window.addEventListener?.("storage", (event) => {
+    if (event.key === LANG_KEY && event.newValue && isAvailableLanguage(event.newValue) && event.newValue !== i18n.language) {
+      void i18n.changeLanguage(event.newValue);
+    }
+  });
   i18n.on('languageChanged', language => {
     if (isAvailableLanguage(language)) {
       window.localStorage.setItem(LANG_KEY, language);

@@ -1,0 +1,121 @@
+.gps-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.14fr);
+  align-items: start;
+  gap: 16px;
+}
+.gps-summary {
+  background: radial-gradient(ellipse at right top, #1431557a, transparent 63%), var(--surface);
+}
+.gps-summary-heading, .copy-address, .gps-destination, .gps-icon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gps-summary-heading { flex-wrap: wrap; min-height: 32px; }
+.gps-summary-heading h2 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.gps-icon, .gps-editor .section-heading svg { color: var(--accent); }
+.gps-summary p, .gps-follow {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.copy-address {
+  position: relative;
+  max-width: 100%;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  padding: 4px 8px;
+  cursor: pointer;
+  width: fit-content;
+}
+.copy-address code { font: 500 1em/1.45 var(--mono); overflow-wrap: anywhere; }
+.copy-address svg { flex: none; }
+.copy-address:hover { color: var(--accent-hover); background: var(--accent-soft); }
+.copy-address:disabled { cursor: default; }
+.gps-summary .gps-address {
+  margin-top: 14px;
+  padding: 7px 13px;
+  gap: 16px;
+  border: 1px solid #265687;
+  background: #0b223d;
+  border-radius: 9px;
+}
+.gps-summary .gps-address:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.gps-summary .gps-address code {
+  font-size: clamp(18px, 2.2vw, 24px);
+  color: #a7e1ff;
+}
+.gps-summary .gps-address svg { width: 18px; height: 18px; }
+.copy-address.compact { gap: 6px; color: var(--muted); }
+.gps-address.compact.connected svg:first-child { color: var(--success); }
+.gps-address.compact.waiting svg:first-child { color: var(--warning); }
+.copy-address.compact:hover { color: var(--accent); }
+.copy-feedback {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--control-line);
+  color: var(--text);
+  font-size: 12px;
+  width: max-content;
+  max-width: min(340px, 80vw);
+  line-height: 1.5;
+  text-align: left;
+  background: var(--nav);
+  box-shadow: var(--shadow);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.gps-connection, .gps-follow {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.gps-connection .advanced { margin-top: 16px; }
+.gps-connection input::placeholder { color: var(--muted); opacity: 1; }
+.gps-connection .gps-destination { margin-top: 0; flex-wrap: wrap; gap: 6px 9px; }
+.gps-destination code { color: var(--text); font-size: 13px; }
+.gps-connection .gps-retry { color: var(--warning); }
+.gps-readings {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 12px;
+}
+.gps-summary > .gps-readings { margin-block: 18px; grid-template-columns: repeat(auto-fit, minmax(min(138px, 100%), 1fr)); }
+.gps-readings dt { color: var(--muted); font-size: 12px; }
+.gps-readings dd { margin: 7px 0 0; font: 500 15px var(--mono); overflow-wrap: anywhere; }
+.gps-editor .section-heading { flex-wrap: wrap; min-height: 32px; }
+.gps-editor .section-heading .ant-btn { color: var(--accent); background: var(--accent-soft); }
+.gps-editor > .field { margin-top: 16px; }
+.gps-follow, .gps-position-mode { display: flex; align-items: center; gap: 6px; }
+.gps-follow { gap: 8px 12px; flex-wrap: wrap; }
+.gps-follow > span + span { flex: 1 1 170px; }
+.gps-position-mode { font-weight: 500; color: #bdd6f8; }
+.gps-reset.ant-btn { padding: 0; height: auto; white-space: normal; text-align: left; }
+@media (max-width: 760px) {
+  .gps-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 720px) {
+  .copy-address.compact { font-size: 12px; gap: 4px; padding-inline: 2px; }
+}
+@media (max-width: 560px) {
+  .home-status:has(.copy-address) > [role="status"] { display: none; }
+  .gps-summary-heading, .gps-editor .section-heading { gap: 7px; }
+  .gps-editor .section-heading .ant-btn { padding-inline: 9px; }
+  .gps-readings dd { font-size: 13px; }
+}
+@media (max-width: 420px) {
+  .gps-address.compact svg:last-of-type { display: none; }
+}

@@ -1,0 +1,77 @@
+.live-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.signals-panel { overflow: hidden; }
+.signals-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.signals-heading > svg { color: var(--accent); }
+.signals-heading h2 { font-size: 15px; font-weight: 600; }
+.signals-table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+.signals-table caption {
+  text-align: left;
+  padding: 12px 20px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.signals-table thead {
+  background: #0b1728;
+  color: var(--muted);
+  font-size: 12px;
+}
+.signals-table tr + tr { border-top: 1px solid var(--line); }
+.signals-table tbody tr:hover { background: #20375761; }
+.signals-table th, .signals-table td { text-align: left; padding: 18px 20px; overflow-wrap: anywhere; }
+.signals-table th { font-weight: 550; }
+.signals-table thead th { padding-block: 11px; font-weight: 500; }
+.signals-table th:first-child { width: 29%; }
+.signals-table th:nth-child(2) { width: 22%; }
+.signals-table th:nth-child(3) { width: 31%; }
+.signals-table td { font-family: var(--mono); color: #d2e3fb; }
+.signals-table small { font-family: var(--sans, inherit); color: var(--muted); font-size: .85em; }
+.signal-strength { display: flex; align-items: center; gap: 12px; }
+.strength-bar {
+  width: min(42%, 135px);
+  height: 5px;
+  background: #21354e;
+  border-radius: 2px;
+  mask: repeating-linear-gradient(to right, #000 0 8px, transparent 8px 10px);
+}
+.strength-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(95deg, #2c92ff, #55ead8);
+  transition: width .3s;
+}
+.overview .signals-heading { padding-block: 10px; }
+.overview .signals-table { font-size: 13px; }
+.overview .signals-table th, .overview .signals-table td { padding-block: 8px; }
+.overview .signals-table thead th { padding-block: 7px; }
+@media (max-width: 940px) {
+  .signals-table th, .signals-table td { padding-inline: 13px; }
+  .strength-bar { width: 32%; }
+}
+@media (max-width: 720px) {
+  .strength-bar { display: none; }
+  .signals-table th, .signals-table td { padding: 12px 7px; }
+  .signals-table th:nth-child(3) { width: 24%; }
+  .signals-table th:first-child { width: 32%; }
+  .signals-table th:nth-child(2) { width: 24%; }
+  .signals-table, .overview .signals-table { font-size: 12px; }
+  .signals-table td small { display: block; }
+  .signals-table thead th { font-size: 11px; }
+  .signals-heading { padding: 10px 12px; }
+}

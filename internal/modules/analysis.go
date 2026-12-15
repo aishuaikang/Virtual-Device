@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"log"
 	"math/rand"
 	"net"
 	"strings"
@@ -12,16 +11,13 @@ import (
 	"time"
 	"virtual-device-ui/internal/config"
 	"virtual-device-ui/internal/mocks"
-
-	"github.com/sourcegraph/conc"
+	"virtual-device-ui/internal/simlog"
 )
 
-const (
-	analysisHeartbeatInterval = 10 * time.Second
-	analysisReconnectInterval = 5 * time.Second
-)
+const analysisHeartbeatInterval = 10 * time.Second
 
 type AnalysisModule interface {
+	Prepare() error
 	Start()
 	Stop()
 	ConnectedCount() int
@@ -36,9 +32,10 @@ type analysisClientSession struct {
 
 type analysis struct {
 	deviceIDs         []int
-	title             string
+	log               *simlog.Logger
 	heartbeatInterval time.Duration
 
+	udp          udpListener
 	config       *config.Config
 	mock         mocks.MockDataGenerator
 	ctx          context.Context
@@ -49,14 +46,14 @@ type analysis struct {
 	mu           sync.RWMutex
 }
 
-func NewAnalysisModule(deviceIDs []int, mock mocks.MockDataGenerator) AnalysisModule {
+func NewAnalysisModule(cfg *config.Config, deviceIDs []int, mock mocks.MockDataGenerator) AnalysisModule {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &analysis{
 		deviceIDs:         deviceIDs,
-		title:             "解析模块",
+		log:               ModuleTypeAnalysis.Logger(deviceIDs...),
 		heartbeatInterval: analysisHeartbeatInterval,
-		config:            config.GetConfig(),
+		config:            cfg,
 		mock:              mock,
 		ctx:               ctx,
 		cancel:            cancel,
@@ -78,25 +75,22 @@ func (a *analysis) ConnectedCount() int {
 
 func (a *analysis) Stop() {
 	a.cancel()
+	a.udp.close()
 	a.mu.Lock()
 	for addr, session := range a.clients {
 		a.closeSessionLocked(addr, session)
 	}
 	a.mu.Unlock()
-	log.Printf("设备ID=%v [%s] 模块已停止", a.deviceIDs, a.title)
 }
 
 func (a *analysis) Start() {
-	log.Printf("设备ID=%v [%s] 模块启动", a.deviceIDs, a.title)
+	defer a.log.Flush()
 	if a.config.Analysis.Transport == config.AnalysisTransportUDPServer {
 		a.startUDP()
 		return
 	}
 
-	var wg conc.WaitGroup
-	defer wg.Wait()
-	wg.Go(a.cleanupInactiveClients)
-	a.connectToClients(&wg)
+	runTCPClient(a.ctx, a.tryConnect, a.cleanupInactiveClients)
 }
 
 func (a *analysis) addSession(clientAddr string, conn net.Conn) *analysisClientSession {
@@ -128,7 +122,7 @@ func (a *analysis) canConnect(clientAddr string) bool {
 	}
 	if !a.rebootUntil.IsZero() {
 		a.rebootUntil = time.Time{}
-		log.Printf("设备ID=%v [%s] 重启完成，开始重连", a.deviceIDs, a.title)
+		a.log.Info("重启完成，开始重连")
 	}
 	return true
 }
@@ -153,9 +147,17 @@ func (a *analysis) handleTCPCommands(clientAddr string, session *analysisClientS
 
 	scanner := bufio.NewScanner(session.conn)
 	for scanner.Scan() {
+		a.log.RX(clientAddr, "命令", len(scanner.Bytes()))
 		if strings.TrimSpace(scanner.Text()) == "reboot" {
 			a.rebootTCP(clientAddr, session)
 			return
+		}
+	}
+	if session.ctx.Err() == nil {
+		if err := scanner.Err(); err != nil {
+			a.log.Issue("接收命令失败", clientAddr, err)
+		} else {
+			a.log.Info("对端已断开", "peer", clientAddr)
 		}
 	}
 }
@@ -172,29 +174,16 @@ func (a *analysis) rebootTCP(clientAddr string, source *analysisClientSession) {
 	for addr, session := range a.clients {
 		a.closeSessionLocked(addr, session)
 	}
-	log.Printf("设备ID=%v [%s] 收到来自 %s 的重启命令，断开连接 %s", a.deviceIDs, a.title, clientAddr, delay)
-}
-
-// connectToClients 连接到配置的服务器
-func (a *analysis) connectToClients(wg *conc.WaitGroup) {
-	a.tryConnect(wg)
-	ticker := time.NewTicker(analysisReconnectInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-a.ctx.Done():
-			return
-		case <-ticker.C:
-			a.tryConnect(wg)
-		}
-	}
+	a.log.Info("重启，暂停连接", "peer", clientAddr, "delay", delay)
 }
 
 // tryConnect 尝试连接到所有配置的服务器
-func (a *analysis) tryConnect(wg *conc.WaitGroup) {
+func (a *analysis) tryConnect(wg *sync.WaitGroup) {
 	dialer := net.Dialer{Timeout: time.Second}
 	for _, host := range a.config.Analysis.Hosts {
+		if a.ctx.Err() != nil {
+			return
+		}
 		serverAddr := net.JoinHostPort(host, fmt.Sprintf("%d", a.config.Analysis.Port))
 		if !a.canConnect(serverAddr) {
 			continue
@@ -202,7 +191,7 @@ func (a *analysis) tryConnect(wg *conc.WaitGroup) {
 
 		conn, err := dialer.DialContext(a.ctx, "tcp", serverAddr)
 		if err != nil {
-			log.Printf("设备ID=%v\thost=%s\tport=%d [%s] 连接失败: %v", a.deviceIDs, host, a.config.Analysis.Port, a.title, err)
+			a.log.DialFailed(serverAddr, err)
 			continue
 		}
 
@@ -212,7 +201,7 @@ func (a *analysis) tryConnect(wg *conc.WaitGroup) {
 			continue
 		}
 
-		log.Printf("设备ID=%v\thost=%s\tport=%d [%s] 连接成功", a.deviceIDs, host, a.config.Analysis.Port, a.title)
+		a.log.Connected(serverAddr)
 		wg.Go(func() { a.handleReportData(serverAddr, session) })
 		wg.Go(func() { a.handleTCPCommands(serverAddr, session) })
 	}
@@ -233,7 +222,7 @@ func (a *analysis) cleanupInactiveClients() {
 			for addr, session := range a.clients {
 				if now.Sub(session.lastSeen) > 60*time.Second {
 					a.closeSessionLocked(addr, session)
-					log.Printf("设备ID=%v [%s] 清理不活跃客户端: %s", a.deviceIDs, a.title, addr)
+					a.log.Info("连接空闲超时", "peer", addr)
 				}
 			}
 			a.mu.Unlock()
@@ -243,12 +232,12 @@ func (a *analysis) cleanupInactiveClients() {
 
 // handleReportData 处理上报解析数据
 func (a *analysis) handleReportData(clientAddr string, session *analysisClientSession) {
-	a.reportData(session.ctx, clientAddr, func(dataType, payload string) bool {
+	a.reportData(session.ctx, func(dataType, payload string) bool {
 		return a.sendSessionData(clientAddr, session, dataType, payload)
 	})
 }
 
-func (a *analysis) reportData(ctx context.Context, clientAddr string, send func(dataType, payload string) bool) {
+func (a *analysis) reportData(ctx context.Context, send func(dataType, payload string) bool) {
 	minSpeed := a.config.MinPushSpeed
 	maxSpeed := a.config.MaxPushSpeed
 	heartbeatInterval := a.heartbeatInterval
@@ -256,9 +245,6 @@ func (a *analysis) reportData(ctx context.Context, clientAddr string, send func(
 		heartbeatInterval = analysisHeartbeatInterval
 	}
 
-	log.Printf("设备ID=%v [%s] 数据发送协程开始运行，目标: %s, 发送间隔: %d-%dms, 心跳间隔: %s", a.deviceIDs, a.title, clientAddr, minSpeed, maxSpeed, heartbeatInterval)
-
-	sendCount := 0
 	heartbeatSequence := 0
 	reportTimer := time.NewTimer(a.nextReportInterval(minSpeed, maxSpeed))
 	heartbeatTicker := time.NewTicker(heartbeatInterval)
@@ -272,16 +258,12 @@ func (a *analysis) reportData(ctx context.Context, clientAddr string, send func(
 		if packet == nil {
 			return true
 		}
-		// 每轮只生成一次，逐设备复制报文，保持无人机数据与加密内容一致。
+		// 每轮只生成一次，逐设备复制报文，保持各设备的目标数据一致。
 		data := packet.String()
 		for _, deviceID := range a.deviceIDs {
 			payload := strings.ReplaceAll(data, deviceField, fmt.Sprintf("device=%d,", deviceID))
 			if !send("业务数据", payload) {
 				return false
-			}
-			sendCount++
-			if sendCount%100 == 0 {
-				log.Printf("设备ID=%v [%s] 已发送 %d 条数据到 %s", a.deviceIDs, a.title, sendCount, clientAddr)
 			}
 		}
 		return true
@@ -291,7 +273,6 @@ func (a *analysis) reportData(ctx context.Context, clientAddr string, send func(
 		flightReady, reportingChanged := flightReports.Wait()
 		select {
 		case <-ctx.Done():
-			log.Printf("设备ID=%v [%s] 数据发送协程退出（session取消），目标: %s, 已发送: %d条", a.deviceIDs, a.title, clientAddr, sendCount)
 			return
 		case <-reportingChanged:
 			continue
@@ -329,16 +310,17 @@ func (a *analysis) sendSessionData(clientAddr string, session *analysisClientSes
 	conn := session.conn
 
 	if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		log.Printf("设备ID=%v [%s] 设置%s写入超时失败，目标: %s, 错误: %v", a.deviceIDs, a.title, dataType, clientAddr, err)
+		a.log.Issue("设置写入超时失败", clientAddr, err)
 		a.markSessionDisconnected(clientAddr, session)
 		return false
 	}
 	if _, err := conn.Write([]byte(payload)); err != nil {
-		log.Printf("设备ID=%v [%s] 发送%s到 %s 失败: %v", a.deviceIDs, a.title, dataType, clientAddr, err)
+		a.log.Issue("发送"+dataType+"失败", clientAddr, err)
 		a.markSessionDisconnected(clientAddr, session)
 		return false
 	}
 
+	a.log.TX(clientAddr, dataType, len(payload))
 	a.mu.Lock()
 	current, exists := a.clients[clientAddr]
 	if exists && current == session {

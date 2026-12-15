@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"sort"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"virtual-device-ui/internal/config"
+	"virtual-device-ui/internal/simlog"
 )
 
 // DirectionalNarrowbandDefenseSnapshot reports the simulated board's outputs, including reserved IO16.
@@ -34,6 +34,7 @@ type DirectionalNarrowbandDefenseSnapshot struct {
 
 // DirectionalNarrowbandDefenseModule serves the type-12 board's Modbus TCP interface on unit 1.
 type DirectionalNarrowbandDefenseModule struct {
+	log           *simlog.Logger
 	ctx           context.Context
 	cancel        context.CancelFunc
 	listener      net.Listener
@@ -64,6 +65,7 @@ func NewDirectionalNarrowbandDefenseModule(cfg config.DirectionalNarrowbandDefen
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &DirectionalNarrowbandDefenseModule{
+		log:           ModuleTypeDirectionalNarrowbandDefense.Logger(),
 		ctx:           ctx,
 		cancel:        cancel,
 		listener:      listener,
@@ -75,7 +77,8 @@ func NewDirectionalNarrowbandDefenseModule(cfg config.DirectionalNarrowbandDefen
 }
 
 func (module *DirectionalNarrowbandDefenseModule) Start() {
-	log.Printf("[定向窄带防御] 模拟器开始监听 address=%s unit=1", module.listenAddress)
+	defer module.log.Flush()
+	module.log.Info("TCP 监听就绪", "local", module.listenAddress)
 	defer module.clientsWG.Wait()
 	for {
 		connection, err := module.listener.Accept()
@@ -150,7 +153,7 @@ func (module *DirectionalNarrowbandDefenseModule) handleConnection(connection ne
 		module.receivedFrames++
 		module.lastActivityAt = time.Now()
 		module.mu.Unlock()
-		log.Printf("[定向窄带防御] RX remote=%s frame=% X % X", connection.RemoteAddr(), header, pdu)
+		module.log.RX(connection.RemoteAddr().String(), "请求", len(header)+len(pdu))
 		if module.responseDelay > 0 {
 			timer := time.NewTimer(module.responseDelay)
 			select {
@@ -172,7 +175,7 @@ func (module *DirectionalNarrowbandDefenseModule) handleConnection(connection ne
 		module.mu.Lock()
 		module.sentFrames++
 		module.mu.Unlock()
-		log.Printf("[定向窄带防御] TX remote=%s frame=% X", connection.RemoteAddr(), response)
+		module.log.TX(connection.RemoteAddr().String(), "响应", len(response))
 	}
 }
 
@@ -235,7 +238,7 @@ func (module *DirectionalNarrowbandDefenseModule) recordError(err error) {
 	module.mu.Lock()
 	module.lastError = err.Error()
 	module.mu.Unlock()
-	log.Printf("[定向窄带防御] 通信错误 error=%v", err)
+	module.log.Issue("通信失败", "", err)
 }
 
 func (module *DirectionalNarrowbandDefenseModule) Snapshot() DirectionalNarrowbandDefenseSnapshot {

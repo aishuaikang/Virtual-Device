@@ -13,6 +13,7 @@ import (
 
 func directionalNarrowbandDefenseEngineConfig() *config.Config {
 	cfg := config.DefaultConfig()
+	cfg.GPS.Enabled = false
 	cfg.Analysis.Enabled, cfg.FPV.Enabled, cfg.OmnidirectionalDefense.Enabled = false, false, false
 	cfg.DirectionalDefense.Enabled, cfg.PrecisionDF.Enabled = false, false
 	for i := range cfg.Detections {

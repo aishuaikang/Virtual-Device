@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"virtual-device-ui/internal/config"
+	"virtual-device-ui/internal/utils"
 )
 
 func reserveUDPPort(t *testing.T) int {
@@ -44,6 +45,7 @@ func TestGetStatusMarksDetectionConnectedAfterUDPCommand(t *testing.T) {
 	}
 
 	cfg := config.DefaultConfig()
+	cfg.GPS.Enabled = false
 	cfg.Analysis.Enabled = false
 	cfg.FPV.Enabled = false
 	cfg.OmnidirectionalDefense.Enabled = false
@@ -109,88 +111,131 @@ func TestGetStatusMarksDetectionConnectedAfterUDPCommand(t *testing.T) {
 	t.Fatalf("expected detection module to become connected after udp command, got %#v", status)
 }
 
-func TestLiveDroneStatusMatchesControlledUDPReport(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
-	cfg := config.DefaultConfig()
-	cfg.Analysis.Enabled = false
-	cfg.FPV.Enabled = false
-	cfg.OmnidirectionalDefense.Enabled = false
-	cfg.DirectionalDefense.Enabled = false
-	cfg.PrecisionDF.Enabled = false
-	cfg.DirectionalNarrowbandDefense.Enabled = false
-	cfg.JointDirection.Enabled = false
-	cfg.RandomDroneRefreshInterval = 0
-	cfg.MinPushSpeed, cfg.MaxPushSpeed = 200, 200
-	const serial = "SIMULATED-0001"
-	position := config.GPS{Lng: 121.513321, Lat: 31.334805}
-	cfg.PredefinedDrones = []config.PredefinedDrone{{Serial: serial, Model: "Mini 3 Pro", Freq: 5745, RSSI: -56, DroneGPS: position}}
-	port := reserveUDPPort(t)
-	cfg.Detections = []config.DetectionConfig{{Enabled: true, DeviceID: 2000, Host: "127.0.0.1", Port: port, DroneCount: 1, HeartbeatInterval: 1}}
+func startLoopbackReports(t *testing.T, port int) *net.UDPConn {
+	t.Helper()
+	conn, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write([]byte("start")); err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
 
+func readLoopbackReport(t *testing.T, conn *net.UDPConn, marker string) string {
+	t.Helper()
+	buf := make([]byte, 4096)
+	for {
+		n, err := conn.Read(buf)
+		if err != nil {
+			t.Fatalf("waiting for %q: %v", marker, err)
+		}
+		if packet := string(buf[:n]); strings.Contains(packet, marker) {
+			return packet
+		}
+	}
+}
+
+func TestDetectionSignalMatchesUDPReport(t *testing.T) {
+	cfg := dualSessionConfig(t)
+	cfg.DetectionTargets.MinPushSpeed, cfg.DetectionTargets.MaxPushSpeed = 200, 200
 	e := New()
-	if err := e.Start(cfg); err != nil {
-		t.Fatalf("start engine: %v", err)
-	}
 	t.Cleanup(e.Stop)
-	groups := e.GetStatus().DroneGroups
-	if len(groups) != 1 || groups[0].Module != "detection" || len(groups[0].DeviceIDs) != 1 || groups[0].DeviceIDs[0] != 2000 || len(groups[0].Drones) != 1 {
-		t.Fatalf("unexpected initial drone groups: %+v", groups)
+	if err := e.StartModule("detection", cfg); err != nil {
+		t.Fatal(err)
 	}
-	drone := groups[0].Drones[0]
-	if drone.Serial != serial || drone.Position == nil || *drone.Position != position {
-		t.Fatalf("expected initial drone position and serial: %+v", drone)
+	group := e.GetStatus().DroneGroups[0]
+	if group.Module != "detection" || len(group.DeviceIDs) != 1 || group.DeviceIDs[0] != cfg.Detections[0].DeviceID || len(group.Drones) != 1 {
+		t.Fatalf("unexpected detection group: %+v", group)
+	}
+	assertSignalOnly(t, e, group.Drones[0])
+	conn := startLoopbackReports(t, cfg.Detections[0].Port)
+	packet := readLoopbackReport(t, conn, "model=")
+	live := e.GetStatus().DroneGroups[0].Drones[0]
+	assertSignalOnly(t, e, live)
+	if live.ID != group.Drones[0].ID || live.SignalID == "" || live.Model != "eWifi_5M" || live.BandwidthMHz != 5 || live.Freq != 5745 {
+		t.Fatalf("wrong detector sample: %+v", live)
+	}
+	for _, field := range []string{
+		"model=" + live.Model + ",", fmt.Sprintf("freq=%.1f, rssi=%.1f,", live.Freq, live.RSSI),
+		"id=" + live.SignalID + ",", "seq=", "bw=5M,", "gpio=",
+	} {
+		if !strings.Contains(packet, field) {
+			t.Fatalf("expected %q in %q", field, packet)
+		}
+	}
+	for _, field := range []string{"sn=", "serial=", "GPS=", "speed=", "direc="} {
+		if strings.Contains(packet, field) {
+			t.Fatalf("unexpected analysis field %q in %q", field, packet)
+		}
+	}
+}
+
+func TestLiveDroneStatusMatchesControlledUDPReport(t *testing.T) {
+	cfg := dualSessionConfig(t)
+	e := New()
+	t.Cleanup(e.Stop)
+	if err := e.Start(cfg); err != nil {
+		t.Fatal(err)
+	}
+	drone := e.GetStatus().DroneGroups[1].Drones[0]
+	if drone.Serial != analysisSerial || drone.Model != "DJI Mini 3 Pro" || drone.Position == nil || *drone.Position != cfg.CenterPoint {
+		t.Fatalf("unexpected initial analysis sample: %+v", drone)
 	}
 	speed := 20.0
 	if err := e.SetDroneFlight(drone.ID, 90, &speed, true); err != nil {
-		t.Fatalf("set eastbound flight: %v", err)
+		t.Fatal(err)
 	}
-
-	conn, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: port})
+	if err := e.SetDroneReporting(drone.ID, "fixed", 5); err != nil {
+		t.Fatal(err)
+	}
+	const multiplier = 5
+	if err := e.SetFlightSpeed(multiplier); err != nil {
+		t.Fatal(err)
+	}
+	conn := startLoopbackReports(t, cfg.Analysis.Port)
+	readLoopbackReport(t, conn, "RID ssid=")
+	first := e.GetStatus().DroneGroups[1].Drones[0]
+	if first.Position == nil {
+		t.Fatal("missing first report position")
+	}
+	if err := e.StopModule("detection"); err != nil {
+		t.Fatal(err)
+	}
+	packet := readLoopbackReport(t, conn, "RID ssid=")
+	live := e.GetStatus().DroneGroups[0].Drones[0]
+	if live.ID != drone.ID || live.Position == nil || live.Heading == nil || *live.Heading != 90 || !live.Manual ||
+		live.Speed == nil || *live.Speed != speed || live.Protocol != "RID" || live.ReportHz != 5 {
+		t.Fatalf("manual flight or GPS missing from live status: %+v", live)
+	}
+	from, err := time.Parse(time.RFC3339Nano, first.SampleAt)
 	if err != nil {
-		t.Fatalf("dial simulator: %v", err)
+		t.Fatal(err)
 	}
-	defer conn.Close()
-	buf := make([]byte, 1024)
-	deadline := time.Now().Add(3 * time.Second)
-	started := false
-	for time.Now().Before(deadline) {
-		if !started {
-			writeUDPCommand(t, conn, []byte("start"), "scan")
-		}
-		if err := conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
-			t.Fatal(err)
-		}
-		n, err := conn.Read(buf)
-		if err != nil {
-			continue
-		}
-		started = true
-		payload := string(buf[:n])
-		if !strings.Contains(payload, "sn="+serial+",") {
-			continue
-		}
-		live := e.GetStatus().DroneGroups[0].Drones[0]
-		if live.Position == nil || live.Heading == nil || *live.Heading != 90 || !live.Manual || live.SampleAt == "" || live.Speed == nil || *live.Speed != speed {
-			t.Fatalf("manual flight or GPS missing from live status: %+v", live)
-		}
-		if live.Position.Lng <= position.Lng || math.Abs(live.Position.Lat-position.Lat) > 0.000001 {
-			t.Fatalf("drone did not advance east: start=%+v live=%+v", position, *live.Position)
-		}
-		for _, field := range []string{
-			fmt.Sprintf("drone_GPS=%.6f,%.6f,", live.Position.Lng, live.Position.Lat),
-			fmt.Sprintf("freq=%.1f, rssi=%.1f, id=%s,", live.Freq, live.RSSI, live.SignalID),
-			"model=" + live.Model + ",",
-		} {
-			if !strings.Contains(payload, field) {
-				t.Fatalf("status did not match %q in %q", field, payload)
-			}
-		}
-		e.Stop()
-		if len(e.GetStatus().DroneGroups) != 0 || e.SetDroneHeading(drone.ID, 180, true) == nil {
-			t.Fatal("stopped simulator still exposes controllable drones")
-		}
-		return
+	to, err := time.Parse(time.RFC3339Nano, live.SampleAt)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("no simulated drone report received over loopback")
+	// 5x advances motion by five simulated seconds per wall second, while
+	// the independently scheduled 5 Hz reports stay 200 ms apart.
+	elapsed := to.Sub(from)
+	distance := utils.CalculateDistance(first.Position.Lat, first.Position.Lng, live.Position.Lat, live.Position.Lng)
+	if elapsed < 190*time.Millisecond || math.Abs(distance-speed*multiplier*elapsed.Seconds()) > 0.25 ||
+		live.Position.Lng <= first.Position.Lng || math.Abs(live.Position.Lat-first.Position.Lat) > 0.000001 {
+		t.Fatalf("unexpected eastbound flight over %v: %.2f m from %+v to %+v", elapsed, distance, first.Position, live.Position)
+	}
+	for _, field := range []string{
+		"serial=" + analysisSerial + ",", "model=" + live.Model + ",",
+		fmt.Sprintf("drone_GPS=%.6f,%.6f,", live.Position.Lng, live.Position.Lat),
+		fmt.Sprintf("rssi=%.0f, freq=%.1f", live.RSSI, live.Freq), "speed=20.0,", "direc=90,",
+	} {
+		if !strings.Contains(packet, field) {
+			t.Fatalf("status did not match %q in %q", field, packet)
+		}
+	}
 }

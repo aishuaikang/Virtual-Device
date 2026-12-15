@@ -8,27 +8,26 @@ import (
 
 const testUDPRebootOfflineSeconds = 1
 
-func startUDPTestServer(t *testing.T, serve func(*net.UDPConn), stop func()) *net.UDPConn {
+func startUDPTestServer(t *testing.T, module preparedModule, listener *udpListener, run func()) *net.UDPConn {
 	t.Helper()
-	listener, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
+	if err := module.Prepare(); err != nil {
+		t.Fatalf("prepare UDP module: %v", err)
 	}
-	t.Cleanup(func() { listener.Close() })
+	address := listener.conn.LocalAddr().(*net.UDPAddr)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		serve(listener)
+		run()
 	}()
 	t.Cleanup(func() {
-		stop()
+		module.Stop()
 		select {
 		case <-done:
 		case <-time.After(time.Second):
 			t.Error("UDP simulator did not stop")
 		}
 	})
-	return dialUDPTestClient(t, listener.LocalAddr().(*net.UDPAddr))
+	return dialUDPTestClient(t, address)
 }
 
 func dialUDPTestClient(t *testing.T, addr *net.UDPAddr) *net.UDPConn {

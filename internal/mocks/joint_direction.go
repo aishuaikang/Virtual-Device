@@ -27,6 +27,11 @@ func NewJointDirectionState(settings config.JointDirectionConfig) *JointDirectio
 func (s *JointDirectionState) Update(settings config.JointDirectionConfig) {
 	settings.Targets = slices.Clone(settings.Targets)
 	for i := range settings.Targets {
+		label := config.CanonicalSignal(settings.Targets[i].Model)
+		if label == "" {
+			label = config.DetectionSignalTypes()[0]
+		}
+		settings.Targets[i].Model = label
 		settings.Targets[i].Frequencies = slices.Clone(settings.Targets[i].Frequencies)
 		settings.Targets[i].Faces = slices.Clone(settings.Targets[i].Faces)
 	}

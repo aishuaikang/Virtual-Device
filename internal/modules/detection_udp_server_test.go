@@ -12,57 +12,30 @@ import (
 	"virtual-device-ui/internal/utils"
 )
 
-func reserveDetectionUDPPort(t *testing.T) int {
+func startDetectionTestServer(t *testing.T, cfg *config.Config, settings config.DetectionConfig) (*detectionUDPServer, *net.UDPConn) {
 	t.Helper()
-
-	listener, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
-	if err != nil {
-		t.Fatalf("reserve udp port: %v", err)
-	}
-	port := listener.LocalAddr().(*net.UDPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatalf("close reserved udp port: %v", err)
-	}
-	return port
+	module := NewDetectionUDPModule(cfg, settings, mocks.NewDetectionDataGenerator(cfg, settings.DroneCount)).(*detectionUDPServer)
+	client := startUDPTestServer(t, module, &module.udp, func() {
+		if err := module.Start(); err != nil {
+			t.Errorf("start UDP module: %v", err)
+		}
+	})
+	return module, client
 }
 
 func TestDetectionUDPServerSendsSpectrumFrameForFFTCommand(t *testing.T) {
-	originalCfg := config.GetConfig()
 	cfg := config.DefaultConfig()
 	cfg.MinPushSpeed = 20
 	cfg.MaxPushSpeed = 20
-	config.SetGlobalConfig(cfg)
-	defer config.SetGlobalConfig(originalCfg)
 
 	detectionCfg := config.DetectionConfig{
 		Enabled:           true,
 		DeviceID:          2000,
 		DroneCount:        0,
 		Host:              "127.0.0.1",
-		Port:              reserveDetectionUDPPort(t),
 		HeartbeatInterval: 1,
 	}
-	module := NewDetectionUDPModule(detectionCfg, mocks.NewMockDataGenerator(0))
-
-	done := make(chan struct{})
-	go func() {
-		_ = module.Start()
-		close(done)
-	}()
-	defer func() {
-		module.Stop()
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			t.Fatal("detection module did not stop in time")
-		}
-	}()
-
-	conn, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: detectionCfg.Port})
-	if err != nil {
-		t.Fatalf("dial udp server: %v", err)
-	}
-	defer conn.Close()
+	_, conn := startDetectionTestServer(t, cfg, detectionCfg)
 
 	buf := make([]byte, 512)
 	command := []byte("start -fft 64 -band 3600,5800, \n")
@@ -96,12 +69,9 @@ func TestDetectionUDPServerSendsSpectrumFrameForFFTCommand(t *testing.T) {
 }
 
 func TestDetectionUDPServerReturnsAckForCommands(t *testing.T) {
-	originalCfg := config.GetConfig()
 	cfg := config.DefaultConfig()
 	cfg.MinPushSpeed = 500
 	cfg.MaxPushSpeed = 500
-	config.SetGlobalConfig(cfg)
-	defer config.SetGlobalConfig(originalCfg)
 
 	detectionCfg := config.DetectionConfig{
 		Enabled:           true,
@@ -110,8 +80,7 @@ func TestDetectionUDPServerReturnsAckForCommands(t *testing.T) {
 		Host:              "127.0.0.1",
 		HeartbeatInterval: 1,
 	}
-	module := NewDetectionUDPModule(detectionCfg, mocks.NewMockDataGenerator(0)).(*detectionUDPServer)
-	conn := startUDPTestServer(t, module.serveUDP, module.Stop)
+	_, conn := startDetectionTestServer(t, cfg, detectionCfg)
 
 	cases := []string{
 		"hello\n",
@@ -142,42 +111,18 @@ func TestDetectionUDPServerReturnsAckForCommands(t *testing.T) {
 }
 
 func TestDetectionUDPServerRestartsSpectrumAfterStop(t *testing.T) {
-	originalCfg := config.GetConfig()
 	cfg := config.DefaultConfig()
 	cfg.MinPushSpeed = 20
 	cfg.MaxPushSpeed = 20
-	config.SetGlobalConfig(cfg)
-	defer config.SetGlobalConfig(originalCfg)
 
 	detectionCfg := config.DetectionConfig{
 		Enabled:           true,
 		DeviceID:          2000,
 		DroneCount:        0,
 		Host:              "127.0.0.1",
-		Port:              reserveDetectionUDPPort(t),
 		HeartbeatInterval: 1,
 	}
-	module := NewDetectionUDPModule(detectionCfg, mocks.NewMockDataGenerator(0))
-
-	done := make(chan struct{})
-	go func() {
-		_ = module.Start()
-		close(done)
-	}()
-	defer func() {
-		module.Stop()
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			t.Fatal("detection module did not stop in time")
-		}
-	}()
-
-	conn, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: detectionCfg.Port})
-	if err != nil {
-		t.Fatalf("dial udp server: %v", err)
-	}
-	defer conn.Close()
+	_, conn := startDetectionTestServer(t, cfg, detectionCfg)
 
 	startCommand := []byte("start -fft 64 -band 3600,5800, \n")
 	stopCommand := []byte("start -fft 0,\n")
@@ -199,13 +144,13 @@ func TestDetectionUDPServerRestartsSpectrumAfterStop(t *testing.T) {
 }
 
 func TestDetectionUDPServerRebootsSilently(t *testing.T) {
-	module := NewDetectionUDPModule(config.DetectionConfig{
+	cfg := config.DefaultConfig()
+	module, client := startDetectionTestServer(t, cfg, config.DetectionConfig{
 		DeviceID:             2000,
 		Host:                 "127.0.0.1",
 		HeartbeatInterval:    10,
 		RebootOfflineSeconds: testUDPRebootOfflineSeconds,
-	}, mocks.NewMockDataGenerator(0)).(*detectionUDPServer)
-	client := startUDPTestServer(t, module.serveUDP, module.Stop)
+	})
 	const start = "start -fft 64 -band 3600,5800, \n"
 	if frame := waitForSpectrumFrame(t, client, []byte(start), time.Second); frame == 0 {
 		t.Fatal("expected spectrum frames before reboot")

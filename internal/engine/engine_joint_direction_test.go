@@ -20,7 +20,7 @@ func jointClient(t *testing.T, port int) *net.UDPConn {
 	}
 	t.Cleanup(func() { conn.Close() })
 	server := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: port}
-	// Start() launches listeners asynchronously; retry the same idempotent scan command.
+	// Allow time for the first response even when the socket is already bound.
 	deadline := time.Now().Add(3 * time.Second)
 	buf := make([]byte, 4096)
 	for time.Now().Before(deadline) {
@@ -53,8 +53,11 @@ func jointWaitTargets(t *testing.T, conn *net.UDPConn, id int) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && len(seen) < 2 {
 		packet := string(jointRead(t, conn))
-		if !strings.Contains(packet, "model=O4") {
+		if !strings.Contains(packet, "model=DJI_O4_type") {
 			continue
+		}
+		if strings.Contains(packet, "sn=") || strings.Contains(packet, "GPS=") || strings.Contains(packet, "bw=") {
+			t.Fatalf("joint report leaked unrelated fields: %q", packet)
 		}
 		if strings.Count(packet, "device=") != 1 || !strings.Contains(packet, "device="+strconv.Itoa(id)+",") {
 			t.Fatalf("each datagram must carry one target from the correct hardware ID: %q", packet)
@@ -83,16 +86,18 @@ func jointWaitTargets(t *testing.T, conn *net.UDPConn, id int) {
 }
 
 func TestJointDirectionUDPScenario(t *testing.T) {
-	original := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(original) })
 	cfg := config.DefaultConfig()
+	cfg.GPS.Enabled = false
 	cfg.Analysis.Enabled, cfg.FPV.Enabled, cfg.OmnidirectionalDefense.Enabled = false, false, false
 	cfg.DirectionalDefense.Enabled, cfg.PrecisionDF.Enabled = false, false
 	cfg.DirectionalNarrowbandDefense.Enabled = false
 	cfg.MinPushSpeed, cfg.MaxPushSpeed = 20, 20
 	cfg.RandomDroneRefreshInterval = 0
 	ports := make(map[int]bool)
+	cfg.Detections = make([]config.DetectionConfig, 3)
 	for i := range cfg.Detections {
+		cfg.Detections[i] = cfg.Detection
+		cfg.Detections[i].DeviceID = 2000 + i
 		port := reserveUDPPort(t)
 		for ports[port] {
 			port = reserveUDPPort(t)
@@ -104,12 +109,12 @@ func TestJointDirectionUDPScenario(t *testing.T) {
 	cfg.JointDirection = config.JointDirectionConfig{
 		Enabled: true, HopIntervalMS: 200,
 		Targets: []config.JointDirectionTarget{
-			{Model: "O4", Frequencies: []float64{5800, 5803, 5798}, Faces: []config.JointDirectionSample{
+			{Model: "DJI_O4_type", Frequencies: []float64{5800, 5803, 5798}, Faces: []config.JointDirectionSample{
 				{DeviceID: 2000, Reporting: true, RSSI: -60},
 				{DeviceID: 2001, Reporting: true, RSSI: -40},
 				{DeviceID: 2002, Reporting: false, RSSI: -70},
 			}},
-			{Model: "O4", Frequencies: []float64{5860, 5863}, Faces: []config.JointDirectionSample{
+			{Model: "DJI_O4_type", Frequencies: []float64{5860, 5863}, Faces: []config.JointDirectionSample{
 				{DeviceID: 2001, Reporting: true, RSSI: -60},
 				{DeviceID: 2000, Reporting: true, RSSI: -50},
 			}},
@@ -123,6 +128,22 @@ func TestJointDirectionUDPScenario(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(e.Stop)
+	status := e.GetStatus()
+	groups := status.DroneGroups
+	if len(groups) != 2 || status.DroneCount != 4 {
+		t.Fatalf("expected only the two reporting detector faces: %+v", groups)
+	}
+	for _, group := range groups {
+		if group.Module != "joint_direction" || len(group.Drones) != 2 {
+			t.Fatalf("unexpected joint group: %+v", group)
+		}
+		for _, signal := range group.Drones {
+			assertSignalOnly(t, e, signal)
+			if signal.Model != "DJI_O4_type" || signal.BandwidthMHz != 0 {
+				t.Fatalf("unexpected joint signal: %+v", signal)
+			}
+		}
+	}
 	clients := make([]*net.UDPConn, len(cfg.Detections))
 	for i, detector := range cfg.Detections {
 		clients[i] = jointClient(t, detector.Port)
@@ -211,7 +232,7 @@ func TestJointDirectionUDPScenario(t *testing.T) {
 	if err := e.UpdateJointDirection(updated); err == nil {
 		t.Fatal("invalid live sample accepted")
 	}
-	if got := e.jointDirection.Snapshot().Targets[0].Faces[0].RSSI; got != -22 {
+	if got := e.runs["detection"].joint.Snapshot().Targets[0].Faces[0].RSSI; got != -22 {
 		t.Fatalf("rejected update replaced live samples: %v", got)
 	}
 	if !e.IsRunning() {

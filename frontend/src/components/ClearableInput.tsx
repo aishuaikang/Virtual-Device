@@ -44,6 +44,7 @@ export function ClearableNumberInput({
   const inputRef = useRef<{ focus: () => void } | null>(null);
   const focused = useRef(false);
   const [draft, setDraft] = useState(() => numberOrNull(value));
+  const integer = step !== "any" && Number.isInteger(step ?? 1);
   useEffect(() => {
     if (!focused.current) setDraft(numberOrNull(value));
   }, [value]);
@@ -56,6 +57,7 @@ export function ClearableNumberInput({
       value={draft}
       disabled={disabled}
       step={step === "any" ? undefined : step}
+      precision={integer ? 0 : undefined}
       changeOnBlur={false}
       onFocus={(event) => {
         focused.current = true;
@@ -63,12 +65,12 @@ export function ClearableNumberInput({
       }}
       onBlur={(event) => {
         focused.current = false;
-        if (draft === null) setDraft(numberOrNull(value));
+        if (draft === null || (integer && !Number.isSafeInteger(draft))) setDraft(numberOrNull(value));
         onBlur?.(event);
       }}
       onChange={(next) => {
         setDraft(next);
-        if (next !== null && Number.isFinite(next)) onValueChange(next);
+        if (next !== null && Number.isFinite(next) && (!integer || Number.isSafeInteger(next))) onValueChange(next);
       }}
       suffix={!disabled && draft !== null ? (
         <Button

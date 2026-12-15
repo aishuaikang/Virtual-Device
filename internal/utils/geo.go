@@ -15,6 +15,7 @@ func CalculateDistance(lat1, lng1, lat2, lng2 float64) float64 {
 	a := math.Sin(deltaLatRad/2)*math.Sin(deltaLatRad/2) +
 		math.Cos(lat1Rad)*math.Cos(lat2Rad)*
 			math.Sin(deltaLngRad/2)*math.Sin(deltaLngRad/2)
+	a = min(1, max(0, a)) // Prevent round-off near antipodal points from reaching sqrt.
 	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 
 	return R * c
@@ -72,18 +73,19 @@ func MetersToLongitudeDegrees(meters, latitude float64) float64 {
 func CalculateDestination(lat, lng, distance, bearing float64) (float64, float64) {
 	const R = 6371000 // 地球半径（米）
 
-	latRad := lat * math.Pi / 180
-	bearingRad := bearing * math.Pi / 180
+	if distance == 0 {
+		return lat, math.Remainder(lng, 360)
+	}
 
-	newLatRad := math.Asin(math.Sin(latRad)*math.Cos(distance/R) +
-		math.Cos(latRad)*math.Sin(distance/R)*math.Cos(bearingRad))
-
-	newLngRad := lng*math.Pi/180 + math.Atan2(
-		math.Sin(bearingRad)*math.Sin(distance/R)*math.Cos(latRad),
-		math.Cos(distance/R)-math.Sin(latRad)*math.Sin(newLatRad))
-
-	newLat := newLatRad * 180 / math.Pi
-	newLng := newLngRad * 180 / math.Pi
-
-	return newLat, newLng
+	// Rotate in the local north/east basis. atan2 remains well-conditioned
+	// even when a small displacement starts or ends at a pole.
+	sinLat, cosLat := math.Sincos(lat * math.Pi / 180)
+	sinBearing, cosBearing := math.Sincos(bearing * math.Pi / 180)
+	sinArc, cosArc := math.Sincos(distance / R)
+	x := cosLat*cosArc - sinLat*sinArc*cosBearing
+	y := sinArc * sinBearing
+	z := sinLat*cosArc + cosLat*sinArc*cosBearing
+	newLat := math.Atan2(z, math.Hypot(x, y)) * 180 / math.Pi
+	newLng := lng + math.Atan2(y, x)*180/math.Pi
+	return newLat, math.Remainder(newLng, 360)
 }

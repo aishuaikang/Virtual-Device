@@ -2,598 +2,138 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"log"
-	"net"
-	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
-	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"virtual-device-ui/internal/config"
 	"virtual-device-ui/internal/engine"
+	"virtual-device-ui/internal/mocks"
 	"virtual-device-ui/internal/scenes"
-
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"virtual-device-ui/internal/simlog"
 )
 
-// App struct
+var appLog = simlog.New("app", "应用")
+
+// App is the Wails service for one editor and its running simulations.
 type App struct {
-	ctx           context.Context
-	engine        *engine.Engine
-	sceneManager  *scenes.Manager
-	logWriter     *engine.LogWriter
-	httpClient    *http.Client
-	searchMu      sync.Mutex
-	searchCache   map[string][]LocationSearchResult
-	nextSearchAt  time.Time
+	engine       *engine.Engine
+	sceneManager *scenes.Manager
+	window       application.Window
+	views        desktopViews
+	emit         func(name, data string)
+	quit         func()
+
+	// Wails dispatches calls concurrently. Serialize editor transactions while
+	// leaving window close hooks and status polling independent of file I/O.
+	editMu        sync.Mutex
+	shuttingDown  bool
 	stateMu       sync.RWMutex
 	currentCfg    *config.Config
 	baselineCfg   *config.Config
 	selectedScene string
 	dirty         bool
 	lang          string
+	editorReady   bool
 	closeApproved bool
 }
 
-type LocationSearchResult struct {
-	DisplayName string  `json:"displayName"`
-	Lat         float64 `json:"lat"`
-	Lng         float64 `json:"lng"`
-}
-
-type nominatimSearchResult struct {
-	DisplayName string `json:"display_name"`
-	Lat         string `json:"lat"`
-	Lon         string `json:"lon"`
-}
-
-func cloneConfig(cfg *config.Config) *config.Config {
-	if cfg == nil {
-		return nil
-	}
-
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		copy := *cfg
-		return &copy
-	}
-
-	var cloned config.Config
-	if err := json.Unmarshal(data, &cloned); err != nil {
-		copy := *cfg
-		return &copy
-	}
-	return &cloned
-}
-
-func configsEqual(left, right *config.Config) bool {
-	switch {
-	case left == nil && right == nil:
-		return true
-	case left == nil || right == nil:
-		return false
-	}
-
-	leftJSON, err := json.Marshal(left)
-	if err != nil {
-		return false
-	}
-	rightJSON, err := json.Marshal(right)
-	if err != nil {
-		return false
-	}
-	return string(leftJSON) == string(rightJSON)
-}
-
-func normalizeConfigCopy(cfg *config.Config) *config.Config {
-	cloned := cloneConfig(cfg)
-	config.NormalizeConfig(cloned)
-	return cloned
-}
-
-func validateConfigCopy(cfg *config.Config) (*config.Config, error) {
-	cloned := normalizeConfigCopy(cfg)
-	if err := config.ValidateConfig(cloned); err != nil {
-		return nil, err
-	}
-	return cloned, nil
-}
-
-func geocoderSearchURL() string {
-	if endpoint := strings.TrimSpace(os.Getenv("VIRTUAL_DEVICE_UI_GEOCODER_SEARCH_URL")); endpoint != "" {
-		return endpoint
-	}
-	return "https://nominatim.openstreetmap.org/search"
-}
-
-// NewApp creates a new App application struct
 func NewApp() *App {
-	lw := engine.NewLogWriter(512)
-	log.SetOutput(lw)
-	log.SetFlags(log.Ltime | log.Lmicroseconds)
-	return &App{
-		engine:      engine.New(),
-		logWriter:   lw,
-		httpClient:  &http.Client{Timeout: 8 * time.Second},
-		searchCache: make(map[string][]LocationSearchResult),
-	}
+	a := &App{engine: engine.New()}
+	a.setConfigBaseline(config.DefaultConfig(), "")
+	return a
 }
 
-// startup is called when the app starts
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-
+func (a *App) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	var err error
 	a.sceneManager, err = scenes.NewManager()
 	if err != nil {
-		log.Printf("[App] 初始化场景管理器失败: %v", err)
+		appLog.Error("初始化场景管理器失败", "err", err)
 	}
-
-	// 将日志转发到前端 event
-	go func() {
-		for line := range a.logWriter.Ch {
-			wailsruntime.EventsEmit(ctx, "log", line)
-		}
-	}()
+	return nil
 }
 
-// ---- 引擎控制 ----
+func (a *App) ServiceShutdown() error {
+	a.editMu.Lock()
+	a.shuttingDown = true
+	a.engine.Stop()
+	a.editMu.Unlock()
+	return nil
+}
 
-// StartEngine 启动虚拟设备引擎
-func (a *App) StartEngine(cfg config.Config) error {
-	validatedCfg, err := validateConfigCopy(&cfg)
-	if err != nil {
+func (a *App) StartModule(id string, cfg config.Config) error {
+	a.editMu.Lock()
+	defer a.editMu.Unlock()
+	if a.shuttingDown {
+		return context.Canceled
+	}
+	// Only the selected simulation is validated. Other drafts can be incomplete.
+	next := normalizeConfigCopy(&cfg)
+	if err := a.engine.StartModule(id, next); err != nil {
 		return err
 	}
-	a.setCurrentConfig(validatedCfg)
-	return a.engine.Start(validatedCfg)
+	a.storeDraft(next)
+	return nil
 }
 
-// StopEngine 停止虚拟设备引擎
+func (a *App) StopModule(id string) error {
+	a.editMu.Lock()
+	defer a.editMu.Unlock()
+	return a.engine.StopModule(id)
+}
+
+func (a *App) StartEngine(cfg config.Config) error {
+	a.editMu.Lock()
+	defer a.editMu.Unlock()
+	if a.shuttingDown {
+		return context.Canceled
+	}
+	next, err := validateConfigCopy(&cfg)
+	if err != nil {
+		appLog.Warn("无法启动模拟，场景校验失败", "err", err)
+		return err
+	}
+	if err := a.engine.Start(next); err != nil {
+		return err
+	}
+	a.storeDraft(next)
+	return nil
+}
+
 func (a *App) StopEngine() {
+	a.editMu.Lock()
+	defer a.editMu.Unlock()
 	a.engine.Stop()
 }
 
-// GetStatus 获取引擎运行状态
 func (a *App) GetStatus() engine.Status {
 	return a.engine.GetStatus()
 }
 
-// SetDroneHeading changes the direction of a live simulated drone.
+func (a *App) GetFlightTracks(after map[string]int64) map[string][]mocks.FlightPoint {
+	return a.engine.FlightTracks(after)
+}
+
+func (a *App) SetFlightSpeed(multiplier int) error {
+	return a.engine.SetFlightSpeed(multiplier)
+}
+
 func (a *App) SetDroneHeading(id string, heading float64, manual bool) error {
 	return a.engine.SetDroneHeading(id, heading, manual)
 }
 
-// SetDroneFlight applies a manual heading and speed or resumes automatic flight.
-func (a *App) SetDroneFlight(id string, heading float64, speed float64, manual bool) error {
+func (a *App) SetDroneFlight(id string, heading, speed float64, manual bool) error {
 	return a.engine.SetDroneFlight(id, heading, &speed, manual)
 }
 
-// SetDroneReporting applies a per-target reporting mode and fixed frequency.
-func (a *App) SetDroneReporting(id string, mode string, frequency int) error {
+func (a *App) SetDroneSpeed(id string, speed float64) error {
+	return a.engine.SetDroneSpeed(id, speed)
+}
+
+func (a *App) SetDroneReporting(id, mode string, frequency int) error {
 	return a.engine.SetDroneReporting(id, mode, frequency)
 }
 
-// ---- 配置 ----
-
-// GetDefaultConfig 返回默认配置
-func (a *App) GetDefaultConfig() config.Config {
-	cfg := config.DefaultConfig()
-	a.setConfigBaseline(cfg, "")
-	return *cfg
-}
-
-// SyncCurrentConfig 同步当前编辑中的配置到后端，供关闭拦截与保存逻辑使用。
-func (a *App) SyncCurrentConfig(cfg config.Config) error {
-	normalizedCfg := normalizeConfigCopy(&cfg)
-	if err := a.engine.UpdateRuntimeConfig(*normalizedCfg); err != nil {
-		return err
-	}
-	a.setCurrentConfig(normalizedCfg)
-	return nil
-}
-
-func (a *App) setCurrentConfig(cfg *config.Config) {
-	a.stateMu.Lock()
-	defer a.stateMu.Unlock()
-	a.currentCfg = normalizeConfigCopy(cfg)
-	a.dirty = !configsEqual(a.currentCfg, a.baselineCfg)
-}
-
-func (a *App) setConfigBaseline(cfg *config.Config, selectedScene string) {
-	a.stateMu.Lock()
-	defer a.stateMu.Unlock()
-	a.currentCfg = normalizeConfigCopy(cfg)
-	a.baselineCfg = normalizeConfigCopy(cfg)
-	a.selectedScene = selectedScene
-	a.dirty = false
-}
-
-func (a *App) clearSelectedScene(name string) {
-	a.stateMu.Lock()
-	defer a.stateMu.Unlock()
-	if a.selectedScene == name {
-		a.selectedScene = ""
-	}
-}
-
-func (a *App) renameSelectedScene(oldName, newName string) {
-	a.stateMu.Lock()
-	defer a.stateMu.Unlock()
-	if a.selectedScene == oldName {
-		a.selectedScene = newName
-	}
-}
-
-func (a *App) closeStateSnapshot() (*config.Config, *config.Config, string, bool) {
-	a.stateMu.RLock()
-	defer a.stateMu.RUnlock()
-	return cloneConfig(a.currentCfg), cloneConfig(a.baselineCfg), a.selectedScene, a.dirty
-}
-
-func (a *App) nextCloseSaveSceneName(base string) string {
-	if a.sceneManager == nil {
-		return base
-	}
-
-	names, err := a.sceneManager.List()
-	if err != nil {
-		return base
-	}
-
-	existing := make(map[string]struct{}, len(names))
-	for _, name := range names {
-		existing[name] = struct{}{}
-	}
-
-	if _, exists := existing[base]; !exists {
-		return base
-	}
-
-	for i := 1; ; i++ {
-		candidate := fmt.Sprintf("%s (%d)", base, i)
-		if _, exists := existing[candidate]; !exists {
-			return candidate
-		}
-	}
-}
-
-func (a *App) savePreset(name string, cfg *config.Config) error {
-	if a.sceneManager == nil {
-		return fmt.Errorf("场景管理器未初始化")
-	}
-	validatedCfg, err := validateConfigCopy(cfg)
-	if err != nil {
-		return err
-	}
-	if err := a.sceneManager.Replace(name, validatedCfg); err != nil {
-		return err
-	}
-	a.setConfigBaseline(validatedCfg, strings.TrimSpace(name))
-	return nil
-}
-
-// beforeClose 将未保存配置交给前端统一样式的确认框处理。
-func (a *App) beforeClose(ctx context.Context) bool {
-	a.stateMu.RLock()
-	approved := a.closeApproved
-	a.stateMu.RUnlock()
-	if approved {
-		return false
-	}
-	currentCfg, baselineCfg, selectedScene, dirty := a.closeStateSnapshot()
-	if !dirty || configsEqual(currentCfg, baselineCfg) {
-		return false
-	}
-	wailsruntime.EventsEmit(ctx, "close-requested", strings.TrimSpace(selectedScene))
-	return true
-}
-
-func (a *App) prepareClose(save bool) error {
-	currentCfg, baselineCfg, selectedScene, dirty := a.closeStateSnapshot()
-	if save && dirty && !configsEqual(currentCfg, baselineCfg) {
-		targetScene := strings.TrimSpace(selectedScene)
-		if targetScene == "" {
-			targetScene = a.nextCloseSaveSceneName(a.dialogMessages().saveName + " " + time.Now().Format("2006-01-02 15-04-05"))
-		}
-		if err := a.savePreset(targetScene, currentCfg); err != nil {
-			return err
-		}
-	}
-	a.stateMu.Lock()
-	a.closeApproved = true
-	a.stateMu.Unlock()
-	return nil
-}
-
-// ConfirmClose 在前端选择保存或放弃后退出；保存失败时继续保留窗口和草稿。
-func (a *App) ConfirmClose(save bool) error {
-	if err := a.prepareClose(save); err != nil {
-		return err
-	}
-	wailsruntime.Quit(a.ctx)
-	return nil
-}
-
-func resolveDialogDefaults(currentPath string) (string, string) {
-	if currentPath == "" {
-		return "", ""
-	}
-
-	info, err := os.Stat(currentPath)
-	if err == nil {
-		if info.IsDir() {
-			return currentPath, ""
-		}
-		return filepath.Dir(currentPath), filepath.Base(currentPath)
-	}
-
-	defaultDir := filepath.Dir(currentPath)
-	if defaultDir == "." || defaultDir == currentPath {
-		return "", ""
-	}
-
-	if info, err := os.Stat(defaultDir); err == nil && info.IsDir() {
-		return defaultDir, filepath.Base(currentPath)
-	}
-
-	return "", ""
-}
-
-// SelectFile 打开系统文件选择器
-func (a *App) SelectFile(currentPath, title string) (string, error) {
-	defaultDir, defaultName := resolveDialogDefaults(currentPath)
-	return wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title:            title,
-		DefaultDirectory: defaultDir,
-		DefaultFilename:  defaultName,
-	})
-}
-
-// SelectDirectory 打开系统目录选择器
-func (a *App) SelectDirectory(currentPath, title string) (string, error) {
-	defaultDir, _ := resolveDialogDefaults(currentPath)
-	return wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title:            title,
-		DefaultDirectory: defaultDir,
-	})
-}
-
-// SearchPlaces 根据地区名称搜索位置
-func (a *App) SearchPlaces(query string) ([]LocationSearchResult, error) {
-	trimmedQuery := strings.TrimSpace(query)
-	if trimmedQuery == "" {
-		return nil, nil
-	}
-
-	requestCtx := a.ctx
-	if requestCtx == nil {
-		requestCtx = context.Background()
-	}
-
-	cacheKey := strings.ToLower(trimmedQuery)
-
-	a.searchMu.Lock()
-	if cached, ok := a.searchCache[cacheKey]; ok {
-		result := append([]LocationSearchResult(nil), cached...)
-		a.searchMu.Unlock()
-		return result, nil
-	}
-
-	now := time.Now()
-	wait := time.Duration(0)
-	if now.Before(a.nextSearchAt) {
-		wait = time.Until(a.nextSearchAt)
-		a.nextSearchAt = a.nextSearchAt.Add(time.Second)
-	} else {
-		a.nextSearchAt = now.Add(time.Second)
-	}
-	a.searchMu.Unlock()
-
-	if wait > 0 {
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-requestCtx.Done():
-			return nil, context.Canceled
-		}
-	}
-
-	values := url.Values{}
-	values.Set("q", trimmedQuery)
-	values.Set("format", "jsonv2")
-	values.Set("limit", "5")
-	values.Set("addressdetails", "1")
-
-	requestURL := geocoderSearchURL() + "?" + values.Encode()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, requestURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "virtual-device-ui/1.0 (desktop geosearch)")
-
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("geocoder returned status %d", resp.StatusCode)
-	}
-
-	var payload []nominatimSearchResult
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, err
-	}
-
-	results := make([]LocationSearchResult, 0, len(payload))
-	for _, item := range payload {
-		lat, err := strconv.ParseFloat(item.Lat, 64)
-		if err != nil {
-			continue
-		}
-		lng, err := strconv.ParseFloat(item.Lon, 64)
-		if err != nil {
-			continue
-		}
-		results = append(results, LocationSearchResult{
-			DisplayName: item.DisplayName,
-			Lat:         lat,
-			Lng:         lng,
-		})
-	}
-
-	a.searchMu.Lock()
-	a.searchCache[cacheKey] = append([]LocationSearchResult(nil), results...)
-	a.searchMu.Unlock()
-
-	return results, nil
-}
-
-// ---- 场景预设 ----
-
-// ImportScene 导入场景预设文件
-func (a *App) ImportScene() (string, error) {
-	if a.sceneManager == nil {
-		return "", nil
-	}
-	text := a.dialogMessages()
-	importPath, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title: text.importTitle,
-		Filters: []wailsruntime.FileFilter{
-			{DisplayName: text.jsonFiles, Pattern: "*.json"},
-		},
-	})
-	if err != nil || importPath == "" {
-		return "", err
-	}
-	return a.sceneManager.Import(importPath)
-}
-
-// ExportScene 导出场景预设文件
-func (a *App) ExportScene(name string) (string, error) {
-	if a.sceneManager == nil {
-		return "", nil
-	}
-	text := a.dialogMessages()
-	exportPath, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
-		Title:           text.exportTitle,
-		DefaultFilename: name + ".json",
-		Filters: []wailsruntime.FileFilter{
-			{DisplayName: text.jsonFiles, Pattern: "*.json"},
-		},
-	})
-	if err != nil || exportPath == "" {
-		return "", err
-	}
-	return a.sceneManager.Export(name, exportPath)
-}
-
-// ListScenes 列出所有场景名称
-func (a *App) ListScenes() ([]string, error) {
-	if a.sceneManager == nil {
-		return nil, nil
-	}
-	return a.sceneManager.List()
-}
-
-// LoadScene 加载指定场景
-func (a *App) LoadScene(name string) (*config.Config, error) {
-	if a.sceneManager == nil {
-		return nil, nil
-	}
-	cfg, err := a.sceneManager.Load(name)
-	if err != nil {
-		return nil, err
-	}
-	a.setConfigBaseline(cfg, name)
-	return cfg, nil
-}
-
-// SaveScene 保存场景；只有前端明确确认时才允许覆盖。
-func (a *App) SaveScene(name string, cfg config.Config, overwrite bool) error {
-	if overwrite {
-		return a.savePreset(name, &cfg)
-	}
-	if a.sceneManager == nil {
-		return fmt.Errorf("场景管理器未初始化")
-	}
-	validatedCfg, err := validateConfigCopy(&cfg)
-	if err != nil {
-		return err
-	}
-	if err := a.sceneManager.Save(name, validatedCfg); err != nil {
-		return err
-	}
-	a.setConfigBaseline(validatedCfg, strings.TrimSpace(name))
-	return nil
-}
-
-// DeleteScene 删除场景
-func (a *App) DeleteScene(name string) error {
-	if a.sceneManager == nil {
-		return nil
-	}
-	if err := a.sceneManager.Delete(name); err != nil {
-		return err
-	}
-	a.clearSelectedScene(name)
-	return nil
-}
-
-// RenameScene 重命名场景
-func (a *App) RenameScene(oldName, newName string) error {
-	if a.sceneManager == nil {
-		return nil
-	}
-	trimmedOldName := strings.TrimSpace(oldName)
-	trimmedNewName := strings.TrimSpace(newName)
-	if trimmedOldName == trimmedNewName {
-		return nil
-	}
-	if err := a.sceneManager.Rename(trimmedOldName, trimmedNewName); err != nil {
-		return err
-	}
-	a.renameSelectedScene(trimmedOldName, trimmedNewName)
-	return nil
-}
-
-// GetLocalIPs 返回本机所有非回环 IPv4 地址
-func (a *App) GetLocalIPs() []string {
-	var ips []string
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return ips
-	}
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			var ip net.IP
-			switch v := addr.(type) {
-			case *net.IPNet:
-				ip = v.IP
-			case *net.IPAddr:
-				ip = v.IP
-			}
-			if ip == nil || ip.IsLoopback() || ip.To4() == nil {
-				continue
-			}
-			ips = append(ips, ip.String())
-		}
-	}
-	return ips
+func (a *App) SetDroneProtocol(id, protocol string) error {
+	return a.engine.SetDroneProtocol(id, protocol)
 }

@@ -62,7 +62,7 @@ func TestJointDirectionSharesHopsWithNearFrequencies(t *testing.T) {
 			freq, _ := strconv.ParseFloat(fields["freq"], 64)
 			rssi, _ := strconv.ParseFloat(fields["rssi"], 64)
 			wantFreq := settings.Targets[0].Frequencies[hop%4] + float64(face-3)*0.2
-			if fields["model"] != "O4" || fields["device"] != strconv.Itoa(2000+face) || math.Abs(freq-wantFreq) > 0.01 {
+			if fields["model"] != "DJI_O4_type" || fields["device"] != strconv.Itoa(2000+face) || math.Abs(freq-wantFreq) > 0.01 {
 				t.Fatalf("hop %d face %d: %v, want frequency %.1f", hop, face, fields, wantFreq)
 			}
 			if math.Abs(rssi-settings.Targets[0].Faces[face].RSSI) > 0.41 {
@@ -72,7 +72,7 @@ func TestJointDirectionSharesHopsWithNearFrequencies(t *testing.T) {
 				t.Fatalf("sequence must advance per module: %v", fields)
 			}
 			drones := g.DroneSnapshots(2000 + face)
-			if len(drones) != 1 || drones[0].Model != fields["model"] || drones[0].Position != nil ||
+			if len(drones) != 1 || drones[0].Model != fields["model"] || drones[0].Position != nil || drones[0].BandwidthMHz != 0 ||
 				fmt.Sprintf("%.1f", drones[0].Freq) != fields["freq"] || fmt.Sprintf("%.1f", drones[0].RSSI) != fields["rssi"] {
 				t.Fatalf("hop %d face %d: snapshot %v does not match %v", hop, face, drones, fields)
 			}
@@ -136,7 +136,7 @@ func TestJointDirectionKeepsLegacyLockAndSpectrum(t *testing.T) {
 	}
 	for _, freq := range []int{0, 3, 4} {
 		cmd := &utils.DetectionCommand{Action: utils.ActionStart, Freq: freq}
-		if !strings.Contains(g.GenerateDetectionData(2000, cmd).String(), "model=O4") {
+		if !strings.Contains(g.GenerateDetectionData(2000, cmd).String(), "model=DJI_O4_type") {
 			t.Fatalf("scan type %d must use shared targets", freq)
 		}
 	}

@@ -45,17 +45,17 @@ func TestAnalysisSendsSameReportForEachDeviceID(t *testing.T) {
 			},
 		},
 		{
-			name:      "encrypted report",
+			name:      "three device IDs",
 			deviceIDs: []int{2222, 3333, 4444},
 			report: func(generation, deviceID int) string {
-				return fmt.Sprintf("#=%d, device=%d, Encypted Mavic_O4_ID=30a958e6, freq=5796.5, rssi=-84, byte,55,c6,9b,a7\r\n", generation, deviceID)
+				return fmt.Sprintf("num=%d, device=%d, serial=drone-2, freq=5796.5, rssi=-84,\r\n", generation, deviceID)
 			},
 		},
 		{
 			name:      "mixed packet",
 			deviceIDs: []int{2222, 3333},
 			report: func(generation, deviceID int) string {
-				return fmt.Sprintf("wifi mac=60:60:1f:34:be:99, ssid=Hidden, rssi=-60, freq=2437\r\nnum=%d, device=%d, serial=drone-1, freq=2437.0, rssi=-65,\r\n#=%d, device=%d, Encypted Mavic_O4_ID=30a958e6, freq=5796.5, rssi=-84, byte,55,c6,9b,a7\r\n", generation, deviceID, generation, deviceID)
+				return fmt.Sprintf("wifi mac=60:60:1f:34:be:99, ssid=Hidden, rssi=-60, freq=2437\r\nnum=%d, device=%d, serial=drone-1, freq=2437.0, rssi=-65,\r\nnum=%d, device=%d, serial=drone-2, freq=5796.5, rssi=-84,\r\n", generation, deviceID, generation, deviceID)
 			},
 		},
 		{
@@ -122,8 +122,7 @@ func TestAnalysisTCPRebootsSilentlyAndReconnects(t *testing.T) {
 	t.Cleanup(func() { listener.Close() })
 	const report = "num=1, device=2222, serial=drone-1, freq=2437.0, rssi=-65,\r\n"
 	generator := &analysisReportGenerator{report: func(_, _ int) string { return report }}
-	module := NewAnalysisModule([]int{2222}, generator).(*analysis)
-	module.config = &config.Config{
+	cfg := &config.Config{
 		MinPushSpeed: 20,
 		MaxPushSpeed: 20,
 		Analysis: config.AnalysisConfig{
@@ -132,6 +131,7 @@ func TestAnalysisTCPRebootsSilentlyAndReconnects(t *testing.T) {
 			RebootOfflineSeconds: rebootOfflineSeconds,
 		},
 	}
+	module := NewAnalysisModule(cfg, []int{2222}, generator).(*analysis)
 	module.heartbeatInterval = time.Hour
 	done := make(chan struct{})
 	go func() {
@@ -180,7 +180,7 @@ func TestAnalysisTCPRebootsSilentlyAndReconnects(t *testing.T) {
 		}
 	}
 	waitForRebootProbeConnections(t, module.ConnectedCount, 0)
-	second := accept(rebootOfflineSeconds*time.Second + analysisReconnectInterval)
+	second := accept(rebootOfflineSeconds*time.Second + clientReconnectInterval)
 	if elapsed := time.Since(rebootStarted); elapsed < rebootOfflineSeconds*time.Second {
 		t.Fatalf("parser reconnected too soon after reboot: %v", elapsed)
 	}
@@ -194,11 +194,11 @@ func TestAnalysisTCPRebootsSilentlyAndReconnects(t *testing.T) {
 func startAnalysisSender(t *testing.T, deviceIDs []int, mock mocks.MockDataGenerator, reportIntervalMS int, heartbeatInterval time.Duration) net.Conn {
 	t.Helper()
 	moduleConn, serverConn := net.Pipe()
-	module := NewAnalysisModule(deviceIDs, mock).(*analysis)
-	module.config = &config.Config{
+	cfg := &config.Config{
 		MinPushSpeed: reportIntervalMS,
 		MaxPushSpeed: reportIntervalMS,
 	}
+	module := NewAnalysisModule(cfg, deviceIDs, mock).(*analysis)
 	module.heartbeatInterval = heartbeatInterval
 
 	const clientAddr = "127.0.0.1:10002"

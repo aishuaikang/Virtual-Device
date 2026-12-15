@@ -74,9 +74,11 @@ func (m *PrecisionDFModule) emit(s *precisionDFSession, cursor *precisionDFCurso
 		cursor.sequence++
 		f.Sequence, f.TaskID, f.Timestamp = cursor.sequence, taskID, now
 		_ = s.data.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if err := writePrecisionDFBytes(s.data, protocol.EncodePrecisionDFFrame(f)); err != nil {
+		frame := protocol.EncodePrecisionDFFrame(f)
+		if err := writePrecisionDFBytes(s.data, frame); err != nil {
 			return err
 		}
+		m.log.TX(s.data.RemoteAddr().String(), "数据", len(frame))
 		m.mu.Lock()
 		m.status.SentFrames++
 		if f.DataType == 1 {

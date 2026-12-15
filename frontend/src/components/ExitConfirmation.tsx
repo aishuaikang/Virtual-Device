@@ -1,21 +1,42 @@
 import { Button } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConfirmClose } from "../../wailsjs/go/main/App";
-import { EventsOn } from "../../wailsjs/runtime/runtime";
+import { Events } from "@wailsio/runtime";
+import { CloseRequested } from "../../bindings/events";
+import { CheckClose, ConfirmClose, EditorReady } from "../../bindings/virtual-device-ui/app";
 import ErrorMessage from "./ErrorMessage";
 import Modal from "./Modal";
 
-export default function ExitConfirmation({ beforeSave }: { beforeSave: () => Promise<unknown> }) {
+interface Props {
+  flush: () => Promise<unknown>;
+  onError: (error: unknown) => void;
+}
+
+export default function ExitConfirmation({ flush, onError }: Props) {
   const { t } = useTranslation();
   const [scene, setScene] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const pending = useRef(false);
-  useEffect(() => EventsOn("close-requested", (name: string) => {
-    setScene(name);
-    setError(null);
-  }), []);
+
+  useEffect(() => {
+    const cancel = Events.On(CloseRequested, async ({ data }) => {
+      if (pending.current) return;
+      pending.current = true;
+      setError(null);
+      try {
+        await flush();
+        if (await CheckClose()) setScene(data);
+      } catch (cause) {
+        setError(cause);
+        setScene(data);
+      } finally {
+        pending.current = false;
+      }
+    });
+    void EditorReady().catch(onError);
+    return cancel;
+  }, [flush, onError]);
 
   const close = () => { if (!pending.current) setScene(null); };
   const confirm = async (save: boolean) => {
@@ -24,7 +45,7 @@ export default function ExitConfirmation({ beforeSave }: { beforeSave: () => Pro
     setBusy(true);
     setError(null);
     try {
-      if (save) await beforeSave();
+      if (save) await flush();
       await ConfirmClose(save);
       setScene(null);
     } catch (cause) {

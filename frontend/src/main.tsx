@@ -1,16 +1,15 @@
-import React from 'react'
-import {createRoot} from 'react-dom/client'
-import './i18n'
-import './style.css'
-import App from './App'
-import ThemeProvider from './ThemeProvider'
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "./i18n";
+import "./style.css";
+import App from "./App";
+import TracksWindow from "./components/TracksWindow";
+import ThemeProvider from "./ThemeProvider";
 
-const container = document.getElementById('root')
+const tracksOnly = new URLSearchParams(location.search).get("view") === "tracks";
 
-const root = createRoot(container!)
-
-root.render(
-    <React.StrictMode>
-        <ThemeProvider><App/></ThemeProvider>
-    </React.StrictMode>
-)
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <ThemeProvider>{tracksOnly ? <TracksWindow /> : <App />}</ThemeProvider>
+  </StrictMode>,
+);

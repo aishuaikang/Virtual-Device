@@ -38,10 +38,6 @@ func TestGenerateSerialWithBatchUsesRIDCompatibleFormat(t *testing.T) {
 }
 
 func TestGenerateRIDAddsDJIPrefixOnce(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
-	config.SetGlobalConfig(config.DefaultConfig())
-
 	tests := []struct {
 		name   string
 		model  string
@@ -55,7 +51,7 @@ func TestGenerateRIDAddsDJIPrefixOnce(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			generator := &mockDataGenerator{faker: gofakeit.New(1)}
+			generator := &mockDataGenerator{deviceGenerator: &deviceGenerator{faker: gofakeit.New(1)}}
 			rid := generator.generateRID(&DroneInfo{
 				Serial:   tt.serial,
 				Model:    tt.model,
@@ -94,143 +90,58 @@ func assertBackendCompatibleRIDSerial(t *testing.T, serial string) {
 	}
 }
 
-func TestDetectionDroneDistanceUsesElapsedTime(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
-	config.SetGlobalConfig(config.DefaultConfig())
-
-	for _, tt := range []struct {
-		name    string
-		count   int
-		elapsed time.Duration
-	}{
-		{name: "single target with fast reports", count: 1, elapsed: 250 * time.Millisecond},
-		{name: "three targets taking turns", count: 3, elapsed: 2 * time.Second},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
+func TestAnalysisFlightUsesElapsedTimeBetweenReports(t *testing.T) {
+	for _, count := range []int{1, 3} {
+		t.Run(fmt.Sprintf("%d targets", count), func(t *testing.T) {
+			cfg := config.DefaultConfig()
+			cfg.Analysis.EmptyPacketProbability = 0
+			cfg.PredefinedDrones = make([]config.PredefinedDrone, count)
+			for i := range cfg.PredefinedDrones {
+				cfg.PredefinedDrones[i] = config.PredefinedDrone{Model: "DJI Air 2S", Type: "DID"}
+			}
 			now := time.Unix(100, 0)
-			g := newMockDataGenerator(tt.count, true)
+			g := newMockDataGenerator(cfg, count)
 			g.now = func() time.Time { return now }
-			for range tt.count {
-				g.GenerateDetectionData(2000, nil)
-			}
-			positions := make([]GPS, tt.count)
+			speed := 6.0
+			starts := make([]GPS, count)
 			for i, drone := range g.droneList {
-				positions[i] = drone.DroneGPS
+				starts[i] = drone.DroneGPS
+				if found, err := g.SetDroneFlight(drone.runtimeID, 45, &speed, true); !found || err != nil {
+					t.Fatalf("manual flight: found=%v err=%v", found, err)
+				}
+				if found, err := g.SetDroneReporting(drone.runtimeID, reportByModule, 0); !found || err != nil {
+					t.Fatalf("report mode: found=%v err=%v", found, err)
+				}
 			}
-
-			now = now.Add(tt.elapsed)
-			for range tt.count {
-				g.GenerateDetectionData(2000, nil)
-			}
-			for i, drone := range g.droneList {
-				start, end := positions[i], drone.DroneGPS
-				got := utils.CalculateDistance(start.Lat, start.Lng, end.Lat, end.Lng)
-				want := drone.Speed * tt.elapsed.Seconds()
-				if math.Abs(got-want) > 0.001 {
-					t.Errorf("drone %d moved %.3f m in %s, want %.3f m", i, got, tt.elapsed, want)
+			for _, elapsed := range []time.Duration{250 * time.Millisecond, 2 * time.Second} {
+				now = now.Add(elapsed)
+				for range count {
+					g.GenerateAnalysisData(2000)
+				}
+				for i, drone := range g.droneList {
+					start, end := starts[i], drone.DroneGPS
+					got := utils.CalculateDistance(start.Lat, start.Lng, end.Lat, end.Lng)
+					if want := speed * elapsed.Seconds(); math.Abs(got-want) > 0.001 {
+						t.Errorf("drone %d moved %.3f m in %s, want %.3f m", i, got, elapsed, want)
+					}
+					starts[i] = end
 				}
 			}
 		})
 	}
 }
 
-func TestGenerateDetectionDataMixesSignalSNAndMovingGPSWithLegacyPackets(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
-	cfg := config.DefaultConfig()
-	cfg.PredefinedDrones = []config.PredefinedDrone{
-		{Serial: "03Z1549901", Model: "Mini 3 Pro", Freq: 5745, RSSI: -56, DroneGPS: config.GPS{Lng: 121.513321, Lat: 31.334805}},
-		{Serial: "03Z1549902", Model: "Mini 3 Pro", Freq: 5745, RSSI: -60, DroneGPS: config.GPS{Lng: 121.513322, Lat: 31.334806}},
-	}
-	config.SetGlobalConfig(cfg)
-	generator := newMockDataGenerator(2, false)
-	now := time.Unix(100, 0)
-	generator.now = func() time.Time { return now }
-	var previousGPS string
-	positioned, legacy := 0, 0
-	for range 4 {
-		now = now.Add(time.Second)
-		packet := generator.GenerateDetectionData(32538, nil).(*SpectrumData)
-		fields := make(map[string]string)
-		for _, field := range packet.ExtraFields {
-			fields[field.Key] = field.Value
-		}
-		if fields["sn"] == "" {
-			legacy++
-			if fields["drone_GPS"] != "" {
-				t.Fatalf("GPS packet must always include a signal SN: %q", packet.String())
-			}
-			continue
-		}
-		positioned++
-		if fields["sn"] != "03Z1549901" {
-			t.Fatalf("signal SN changed between packets: %q", packet.String())
-		}
-		var wantGPS GPS
-		for _, drone := range generator.droneList {
-			if drone.Serial == fields["sn"] {
-				wantGPS = drone.DroneGPS
-			}
-		}
-		want := fmt.Sprintf("%.6f,%.6f", wantGPS.Lng, wantGPS.Lat)
-		if fields["drone_GPS"] != want || !strings.Contains(packet.String(), "drone_GPS="+want+",") {
-			t.Fatalf("packet must use current longitude,latitude: %q, want %q", packet.String(), want)
-		}
-		if previousGPS == want {
-			t.Fatalf("GPS did not move between packets: %q", want)
-		}
-		previousGPS = want
-	}
-	if positioned != 2 || legacy != 2 {
-		t.Fatalf("want both packet formats in each scan round, got positioned=%d, legacy=%d", positioned, legacy)
-	}
-}
-
-func TestGenerateDetectionDataKeepsPacketFormatsAfterRefresh(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
-	cfg := config.DefaultConfig()
-	cfg.PredefinedDrones = nil
-	config.SetGlobalConfig(cfg)
-	generator := NewMockDataGenerator(2)
-	for round := range 2 {
-		positioned := 0
-		for range 2 {
-			packet := generator.GenerateDetectionData(32538, nil).String()
-			if strings.Contains(packet, "drone_GPS=") {
-				positioned++
-				if !strings.Contains(packet, "sn=") {
-					t.Fatalf("round %d GPS packet has no signal SN: %q", round, packet)
-				}
-			}
-		}
-		if positioned != 1 {
-			t.Fatalf("round %d has %d GPS packets, want 1", round, positioned)
-		}
-		generator.RefreshRandomDrones()
-	}
-}
-
 func TestManualHeadingSurvivesPredefinedDroneRefresh(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
 	cfg := config.DefaultConfig()
 	cfg.MaxDistanceFromCenterPoint = 1
+	cfg.Analysis.EmptyPacketProbability = 0
 	cfg.PredefinedDrones = []config.PredefinedDrone{
-		{Serial: "TEST-0001", Model: "Mini 3 Pro", Freq: 5745, RSSI: -56, DroneGPS: config.GPS{Lng: 121.513321, Lat: 31.334805}},
+		{Serial: "TEST-0001", Model: "Mini 3 Pro", Type: "RID", Freq: 5745, RSSI: -56, DroneGPS: config.GPS{Lng: 121.513321, Lat: 31.334805}},
 	}
-	config.SetGlobalConfig(cfg)
-	g := newMockDataGenerator(3, true)
+	g := newMockDataGenerator(cfg, 3)
 	now := time.Unix(100, 0)
 	g.now = func() time.Time { return now }
 	initial := g.DroneSnapshots(2000)
-	if initial[1].Position != nil || initial[1].SignalID == "" {
-		t.Fatalf("expected a signal-only target with an ID, got %+v", initial[1])
-	}
-	if found, err := g.SetDroneFlight(initial[1].ID, 90, nil, true); !found || err == nil {
-		t.Fatalf("signal-only target accepted heading: found=%v err=%v", found, err)
-	}
 	for _, invalid := range []float64{-1, 361, math.NaN(), math.Inf(1)} {
 		if found, err := g.SetDroneFlight(initial[0].ID, invalid, nil, true); !found || err == nil {
 			t.Fatalf("accepted heading %v: found=%v err=%v", invalid, found, err)
@@ -242,7 +153,7 @@ func TestManualHeadingSurvivesPredefinedDroneRefresh(t *testing.T) {
 	}
 	now = now.Add(time.Second)
 	for range len(initial) {
-		g.GenerateDetectionData(2000, nil)
+		g.GenerateAnalysisData(2000)
 	}
 	before := g.DroneSnapshots(2000)[0]
 	if before.Heading == nil || *before.Heading != heading || !before.Manual {
@@ -265,17 +176,14 @@ func TestManualHeadingSurvivesPredefinedDroneRefresh(t *testing.T) {
 }
 
 func TestManualDroneFlightChangesSpeedAndHeadingAtCommandTime(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
 	cfg := config.DefaultConfig()
 	cfg.Analysis.EmptyPacketProbability = 0
 	start := config.GPS{Lng: 121.513321, Lat: 31.334805}
 	cfg.PredefinedDrones = []config.PredefinedDrone{
 		{Serial: "TEST-0001", Model: "Air 2S", Type: "DID", Freq: 5745, RSSI: -56, DroneGPS: start},
 	}
-	config.SetGlobalConfig(cfg)
 	now := time.Unix(100, 0)
-	g := newMockDataGenerator(1, false)
+	g := newMockDataGenerator(cfg, 1)
 	g.now = func() time.Time { return now }
 	g.GenerateAnalysisData(2000)
 	id := g.DroneSnapshots(2000)[0].ID
@@ -337,15 +245,12 @@ func TestManualDroneFlightChangesSpeedAndHeadingAtCommandTime(t *testing.T) {
 }
 
 func TestAnalysisDroneSnapshotUsesRIDReportIdentity(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
 	cfg := config.DefaultConfig()
 	cfg.Analysis.EmptyPacketProbability = 0
 	cfg.PredefinedDrones = []config.PredefinedDrone{
 		{Serial: "TEST00000001", Model: "Mini 3 Pro", Type: "RID", Freq: 2437, RSSI: -55},
 	}
-	config.SetGlobalConfig(cfg)
-	g := NewMockDataGenerator(1)
+	g := NewMockDataGenerator(cfg, 1)
 	id := g.DroneSnapshots(2000)[0].ID
 	speed := 18.5
 	if found, err := g.SetDroneFlight(id, 360, &speed, true); !found || err != nil {
@@ -370,48 +275,35 @@ func TestAnalysisDroneSnapshotUsesRIDReportIdentity(t *testing.T) {
 
 func TestDroneRSSIFollowsDistanceToReceiver(t *testing.T) {
 	const baseRSSI = -60
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
 	cfg := config.DefaultConfig()
 	cfg.Analysis.EmptyPacketProbability = 0
-	cfg.Analysis.O3PlusO4DataFile = nil
-	config.SetGlobalConfig(cfg)
 
 	center := cfg.CenterPoint
 	near := config.GPS{Lat: center.Lat + 0.002, Lng: center.Lng}
 	far := config.GPS{Lat: center.Lat + 0.02, Lng: center.Lng}
 	for _, tt := range []struct {
 		name, protocol, model string
-		detection             bool
 	}{
-		{name: "detection", protocol: "RID", model: "Air 2S", detection: true},
 		{name: "RID", protocol: "RID", model: "Air 2S"},
 		{name: "DID", protocol: "DID", model: "Air 2S"},
-		{name: "encrypted DID", protocol: "DID", model: "Mini 3 Pro"},
+		{name: "Mini 3 Pro DID", protocol: "DID", model: "Mini 3 Pro"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg.PredefinedDrones = []config.PredefinedDrone{{
 				Serial: "TEST00000001", Model: tt.model, Type: tt.protocol,
 				Freq: 2437, RSSI: baseRSSI, DroneGPS: far,
 			}}
-			g := newMockDataGenerator(1, tt.detection)
+			g := newMockDataGenerator(cfg, 1)
 			g.faker = gofakeit.New(1)
 			g.now = func() time.Time { return time.Unix(100, 0) }
 			initial := g.DroneSnapshots(2000)[0].RSSI
 			sampleAt := func(position config.GPS) float64 {
 				t.Helper()
 				g.droneList[0].DroneGPS = GPS{Lat: position.Lat, Lng: position.Lng}
-				var packet fmt.Stringer
-				precision := 0
-				if tt.detection {
-					packet = g.GenerateDetectionData(2000, nil)
-					precision = 1
-				} else {
-					packet = g.GenerateAnalysisData(2000)
-				}
+				packet := g.GenerateAnalysisData(2000)
 				rssi := g.DroneSnapshots(2000)[0].RSSI
 				wire := packet.String()
-				want := fmt.Sprintf("rssi=%.*f,", precision, rssi)
+				want := fmt.Sprintf("rssi=%.0f,", rssi)
 				if i := strings.LastIndex(wire, "rssi="); i < 0 || !strings.HasPrefix(wire[i:], want) {
 					t.Fatalf("report does not match list RSSI %s: %s", want, wire)
 				}
@@ -431,9 +323,6 @@ func TestDroneRSSIFollowsDistanceToReceiver(t *testing.T) {
 }
 
 func TestGenerateDetectionDataSimulatesDirectionInternally(t *testing.T) {
-	originalCfg := config.GetConfig()
-	defer config.SetGlobalConfig(originalCfg)
-
 	cfg := config.DefaultConfig()
 	cfg.PredefinedDrones = []config.PredefinedDrone{
 		{
@@ -444,9 +333,8 @@ func TestGenerateDetectionDataSimulatesDirectionInternally(t *testing.T) {
 			Type:   "AUTO",
 		},
 	}
-	config.SetGlobalConfig(cfg)
 
-	generator := NewMockDataGenerator(1)
+	generator := NewDetectionDataGenerator(cfg, 1)
 	command := &utils.DetectionCommand{
 		Action: utils.ActionStart,
 		Freq:   2450,
@@ -470,38 +358,23 @@ func TestGenerateDetectionDataSimulatesDirectionInternally(t *testing.T) {
 	}
 }
 
-func TestDetectionRSSIUsesHeartbeatPosition(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
+func TestDetectionReadingsIndependentOfHeartbeatAndTargetPositions(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.PredefinedDrones = []config.PredefinedDrone{{
 		Serial: "TEST00000001", Model: "Air 2S", Type: "RID", Freq: 2437, RSSI: -60,
+		DroneGPS: config.GPS{Lat: -20, Lng: -123}, PilotGPS: config.GPS{Lat: -45, Lng: 20},
 	}}
-	config.SetGlobalConfig(cfg)
-	g := newMockDataGenerator(1, true)
-	g.faker = gofakeit.New(1)
-
-	heartbeat := g.GenerateDirectionHeartbeatData(2000).(*DirectionHeart)
-	drone := g.droneList[0]
-	drone.DroneGPS = GPS{Lat: heartbeat.Latitude, Lng: heartbeat.Longitude}
-	if packet := g.GenerateDetectionData(2000, nil).(*SpectrumData); packet.RSSI != -60 {
-		t.Fatalf("RSSI at the reported receiver position = %g, want -60", packet.RSSI)
-	}
-
-	command := &utils.DetectionCommand{Action: utils.ActionStart, Freq: 2437, Switch: 1}
-	near := g.GenerateDetectionData(2000, command).(*SpectrumData)
-	drone.DroneGPS.Lat += 0.02
-	for range 7 {
-		g.GenerateDetectionData(2000, command)
-	}
-	far := g.GenerateDetectionData(2000, command).(*SpectrumData)
-	if near.RSSI <= far.RSSI {
-		t.Fatalf("same antenna should report stronger signal near the receiver: near=%g far=%g", near.RSSI, far.RSSI)
+	g := NewDetectionDataGenerator(cfg, 1)
+	for range 10 {
+		g.GenerateDirectionHeartbeatData(2000)
+		if packet := g.GenerateDetectionData(2000, nil).(*SpectrumData); packet.RSSI != -60 || g.DroneSnapshots(2000)[0].RSSI != -60 {
+			t.Fatalf("signal reading changed with receiver or target position: %s", packet)
+		}
 	}
 }
 
 func TestGenerateSpectrumFrameMatchesDetectorProtocol(t *testing.T) {
-	generator := NewMockDataGenerator(0)
+	generator := NewDetectionDataGenerator(config.DefaultConfig(), 0)
 	command := &utils.DetectionCommand{
 		Action:    utils.ActionStart,
 		FFTSize:   64,
@@ -529,7 +402,7 @@ func TestGenerateSpectrumFrameMatchesDetectorProtocol(t *testing.T) {
 }
 
 func TestGenerateSpectrumFrameAdvancesLikeRealDetector(t *testing.T) {
-	generator := NewMockDataGenerator(0)
+	generator := NewDetectionDataGenerator(config.DefaultConfig(), 0)
 	command := &utils.DetectionCommand{
 		Action:    utils.ActionStart,
 		FFTSize:   64,

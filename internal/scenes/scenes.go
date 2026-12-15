@@ -1,6 +1,7 @@
 package scenes
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,12 +22,34 @@ func normalizeSceneName(name string) string {
 	return strings.TrimSpace(name)
 }
 
+// New names must remain a single filename when a scene moves between
+// platforms. A legacy backslash filename can still be opened on Unix.
+func validateSceneName(name string, creating bool) error {
+	if name == "" {
+		return fmt.Errorf("场景名不能为空")
+	}
+	if strings.Contains(name, "/") || ((creating || filepath.Separator == '\\') && strings.Contains(name, "\\")) {
+		return fmt.Errorf("场景名不能包含斜杠或反斜杠")
+	}
+	return nil
+}
+
 func NewManager() (*Manager, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(home, ".virtual-device-ui", "scenes")
+	dir := filepath.Join(home, ".drone-simulator", "scenes")
+	// Keep existing installations on their original collection. Older versions
+	// can still use it, and an upgrade never moves or overwrites scene files.
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		legacy := filepath.Join(home, ".virtual-device-ui", "scenes")
+		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+			dir = legacy
+		} else if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, err
 	}
@@ -60,17 +83,22 @@ func (m *Manager) seedDefaults() {
 }
 
 func (m *Manager) path(name string) string {
-	safe := strings.ReplaceAll(normalizeSceneName(name), string(filepath.Separator), "_")
-	return filepath.Join(m.dir, safe+".json")
+	return filepath.Join(m.dir, normalizeSceneName(name)+".json")
 }
 
-func writeFileAtomic(path string, data []byte) error {
+// WriteFileAtomic replaces a destination explicitly selected for saving only
+// after all bytes have been written and the temporary file has closed.
+func WriteFileAtomic(path string, data []byte) error {
+	return publishFile(path, data, os.Rename)
+}
+
+func publishFile(path string, data []byte, publish func(string, string) error) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
 
-	tmp, err := os.CreateTemp(dir, ".tmp-scene-*.json")
+	tmp, err := os.CreateTemp(dir, ".tmp-simulator-*")
 	if err != nil {
 		return err
 	}
@@ -85,16 +113,8 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 
-	if err := os.Rename(tmpName, path); err != nil {
-		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			return err
-		}
-		if retryErr := os.Rename(tmpName, path); retryErr != nil {
-			return retryErr
-		}
-	}
-
-	return nil
+	// Never delete the previous destination if a replacement fails.
+	return publish(tmpName, path)
 }
 
 func ensureJSONExtension(path string) string {
@@ -112,11 +132,16 @@ func sceneNameFromImportPath(path string) string {
 	return name
 }
 
-func (m *Manager) uniqueName(base string) string {
-	name := normalizeSceneName(base)
+func (m *Manager) uniqueName(base string) (string, error) {
+	base = normalizeSceneName(base)
+	name := base
 	for i := 1; ; i++ {
-		if _, err := os.Stat(m.path(name)); os.IsNotExist(err) {
-			return name
+		exists, err := m.Exists(name)
+		if err != nil {
+			return "", err
+		}
+		if !exists {
+			return name, nil
 		}
 		name = fmt.Sprintf("%s (%d)", base, i)
 	}
@@ -141,8 +166,8 @@ func (m *Manager) List() ([]string, error) {
 // Exists returns whether a scene name is already present.
 func (m *Manager) Exists(name string) (bool, error) {
 	normalizedName := normalizeSceneName(name)
-	if normalizedName == "" {
-		return false, fmt.Errorf("场景名不能为空")
+	if err := validateSceneName(normalizedName, false); err != nil {
+		return false, err
 	}
 
 	_, err := os.Stat(m.path(normalizedName))
@@ -159,6 +184,9 @@ func (m *Manager) Exists(name string) (bool, error) {
 // Load 加载指定场景配置
 func (m *Manager) Load(name string) (*config.Config, error) {
 	normalizedName := normalizeSceneName(name)
+	if err := validateSceneName(normalizedName, false); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(m.path(normalizedName))
 	if err != nil {
 		return nil, fmt.Errorf("场景 %q 不存在", normalizedName)
@@ -185,8 +213,8 @@ func (m *Manager) Replace(name string, cfg *config.Config) error {
 
 func (m *Manager) save(name string, cfg *config.Config, overwrite bool) error {
 	normalizedName := normalizeSceneName(name)
-	if normalizedName == "" {
-		return fmt.Errorf("场景名不能为空")
+	if err := validateSceneName(normalizedName, !overwrite); err != nil {
+		return err
 	}
 	if cfg == nil {
 		return fmt.Errorf("场景配置不能为空")
@@ -199,27 +227,79 @@ func (m *Manager) save(name string, cfg *config.Config, overwrite bool) error {
 	if err != nil {
 		return err
 	}
+	if !exists && overwrite {
+		if err := validateSceneName(normalizedName, true); err != nil {
+			return err
+		}
+	}
 	if exists && !overwrite {
 		return fmt.Errorf("场景 %q 已存在", normalizedName)
 	}
 
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	data, err := config.MarshalScene(*cfg)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(m.path(normalizedName), data)
+	return WriteFileAtomic(m.path(normalizedName), data)
+}
+
+// An older build may already have saved stale root targets. Apply the same
+// compatibility rule as config.MarshalScene to the exported copy only. Keep
+// unknown fields and return the original bytes for an unmodified scene.
+func sceneForExport(data []byte) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"detection_targets", "analysis_targets"} {
+		if profile := fields[key]; len(profile) == 0 || profile[0] != '{' {
+			return data, nil
+		}
+	}
+	var detection struct {
+		Targets json.RawMessage `json:"predefined_drones"`
+	}
+	if err := json.Unmarshal(fields["detection_targets"], &detection); err != nil {
+		return nil, err
+	}
+	if len(detection.Targets) == 0 {
+		detection.Targets = json.RawMessage("null")
+	}
+	var current, desired bytes.Buffer
+	if json.Compact(&current, fields["predefined_drones"]) == nil && json.Compact(&desired, detection.Targets) == nil &&
+		bytes.Equal(current.Bytes(), desired.Bytes()) {
+		return data, nil
+	}
+	fields["predefined_drones"] = detection.Targets
+	return json.MarshalIndent(fields, "", "  ")
 }
 
 // Export 导出场景到指定文件
 func (m *Manager) Export(name, exportPath string) (string, error) {
 	normalizedName := normalizeSceneName(name)
+	if err := validateSceneName(normalizedName, false); err != nil {
+		return "", err
+	}
 	data, err := os.ReadFile(m.path(normalizedName))
 	if err != nil {
 		return "", fmt.Errorf("场景 %q 不存在", normalizedName)
 	}
 
+	data, err = sceneForExport(data)
+	if err != nil {
+		return "", fmt.Errorf("场景 %q 格式无效: %w", normalizedName, err)
+	}
 	targetPath := ensureJSONExtension(exportPath)
-	if err := writeFileAtomic(targetPath, data); err != nil {
+	if targetPath != exportPath {
+		// The native dialog could only confirm replacement of exportPath.
+		// Publishing by hard link fails atomically if the actual target exists.
+		if err := publishFile(targetPath, data, os.Link); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				return "", fmt.Errorf("文件 %q 已存在，请在保存对话框中选择该文件并确认覆盖: %w", targetPath, err)
+			}
+			return "", fmt.Errorf("无法创建 %q，请在保存对话框中输入带 .json 后缀的文件名: %w", targetPath, err)
+		}
+	} else if err := WriteFileAtomic(targetPath, data); err != nil {
 		return "", err
 	}
 	return targetPath, nil
@@ -240,7 +320,10 @@ func (m *Manager) Import(importPath string) (string, error) {
 		return "", fmt.Errorf("场景文件配置无效: %w", err)
 	}
 
-	name := m.uniqueName(sceneNameFromImportPath(importPath))
+	name, err := m.uniqueName(sceneNameFromImportPath(importPath))
+	if err != nil {
+		return "", err
+	}
 	if err := m.Save(name, &cfg); err != nil {
 		return "", err
 	}
@@ -250,8 +333,8 @@ func (m *Manager) Import(importPath string) (string, error) {
 // Delete 删除场景
 func (m *Manager) Delete(name string) error {
 	normalizedName := normalizeSceneName(name)
-	if normalizedName == "" {
-		return fmt.Errorf("场景名不能为空")
+	if err := validateSceneName(normalizedName, false); err != nil {
+		return err
 	}
 	if err := os.Remove(m.path(normalizedName)); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -272,6 +355,9 @@ func (m *Manager) Rename(oldName, newName string) error {
 	}
 	if normalizedNewName == "" {
 		return fmt.Errorf("新场景名不能为空")
+	}
+	if err := validateSceneName(normalizedNewName, true); err != nil {
+		return err
 	}
 	if normalizedOldName == normalizedNewName {
 		return nil

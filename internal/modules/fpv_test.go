@@ -61,16 +61,13 @@ func TestFPVSupportsPlatformCommandsAndWarningPush(t *testing.T) {
 	}
 	defer listener.Close()
 
-	originalCfg := config.GetConfig()
 	cfg := config.DefaultConfig()
 	cfg.MinPushSpeed = 20
 	cfg.MaxPushSpeed = 20
 	cfg.FPV.Hosts = []string{"127.0.0.1"}
 	cfg.FPV.Port = listener.Addr().(*net.TCPAddr).Port
-	config.SetGlobalConfig(cfg)
-	defer config.SetGlobalConfig(originalCfg)
 
-	module := NewFPVModule(cfg.FPV.DeviceID, stubMockGenerator{})
+	module := NewFPVModule(cfg, cfg.FPV.DeviceID, stubMockGenerator{})
 	moduleDone := make(chan struct{})
 	go func() {
 		module.Start()
@@ -173,4 +170,26 @@ func readLineContaining(t *testing.T, conn net.Conn, reader *bufio.Reader, timeo
 
 	t.Fatalf("timed out waiting for line containing %q", expected)
 	return ""
+}
+
+func TestFPVStopBeforeStartDoesNotAttachLateConnections(t *testing.T) {
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	cfg := config.DefaultConfig()
+	cfg.FPV.Port = listener.Addr().(*net.TCPAddr).Port
+	module := NewFPVModule(cfg, cfg.FPV.DeviceID, stubMockGenerator{}).(*fpv)
+	defer module.Stop()
+
+	// The engine may stop a newly launched worker before it gets CPU time.
+	module.Stop()
+	module.Start()
+	if got := module.ConnectedCount(); got != 0 {
+		t.Fatalf("stopped module retained %d TCP connections", got)
+	}
+	if _, ok := module.getOrCreateSession("late"); ok {
+		t.Fatal("connection finishing after Stop created a new session")
+	}
 }

@@ -41,7 +41,7 @@ func TestEngineOmnidirectionalDefenseRuntimeUpdates(t *testing.T) {
 			joint := config.JointDirectionConfig{
 				Enabled: true, HopIntervalMS: 200,
 				Targets: []config.JointDirectionTarget{{
-					Model: "O4", Frequencies: []float64{5800},
+					Model: "DJI_O4_type", Frequencies: []float64{5800},
 					Faces: []config.JointDirectionSample{{DeviceID: 2000, RSSI: -60, Reporting: true}},
 				}},
 			}
@@ -50,7 +50,9 @@ func TestEngineOmnidirectionalDefenseRuntimeUpdates(t *testing.T) {
 			if tt.omnidirectionalDefenseError {
 				probe.err = errors.New("invalid simulation")
 			}
-			e := &Engine{running: true, omnidirectionalDefense: probe, jointDirection: state}
+			e := New()
+			e.runs["detection"] = &session{joint: state}
+			e.runs["omnidirectional_defense"] = &session{omni: probe}
 			next := config.Config{JointDirection: joint, OmnidirectionalDefense: config.OmnidirectionalDefenseConfig{FaultMode: config.OmnidirectionalDefenseFaultSilent}}
 			next.JointDirection.Targets[0].Faces[0].RSSI = -50
 			if tt.invalidJoint {
@@ -74,10 +76,14 @@ func TestEngineOmnidirectionalDefenseRuntimeUpdates(t *testing.T) {
 			}
 		})
 	}
-	t.Run("disabled module requires restart", func(t *testing.T) {
-		e := &Engine{running: true}
-		if err := e.UpdateRuntimeConfig(config.Config{OmnidirectionalDefense: config.OmnidirectionalDefenseConfig{Enabled: true}}); err == nil {
-			t.Fatal("enabled a module without starting it")
+	t.Run("stopped module draft stays editable", func(t *testing.T) {
+		e := New()
+		e.runs["analysis"] = &session{}
+		if err := e.UpdateRuntimeConfig(config.Config{OmnidirectionalDefense: config.OmnidirectionalDefenseConfig{Enabled: true}}); err != nil {
+			t.Fatalf("stopped module draft blocked by analysis: %v", err)
+		}
+		if e.runs["omnidirectional_defense"] != nil {
+			t.Fatal("draft edit implicitly started a session")
 		}
 	})
 }

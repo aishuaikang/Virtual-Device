@@ -12,6 +12,7 @@ import (
 
 func precisionDFEngineConfig() *config.Config {
 	cfg := config.DefaultConfig()
+	cfg.GPS.Enabled = false
 	cfg.Analysis.Enabled, cfg.FPV.Enabled, cfg.OmnidirectionalDefense.Enabled, cfg.DirectionalDefense.Enabled = false, false, false, false
 	cfg.DirectionalNarrowbandDefense.Enabled = false
 	for i := range cfg.Detections {

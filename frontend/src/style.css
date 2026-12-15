@@ -1,38 +1,34 @@
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   font-family:
     "Avenir Next", "Segoe UI Variable Text", "PingFang SC",
     "Microsoft YaHei", sans-serif;
-  font-size: 13px;
+  font-size: 14px;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --canvas: #f4f6fa;
-  --surface: #ffffff;
-  --sidebar: #f7f9fc;
-  --text: #1c2940;
-  --muted: #637289;
-  --faint: #92a0b4;
-  --line: #e5e9f0;
-  --control-line: #dce2ec;
-  --accent: #3567e8;
-  --accent-hover: #2856ce;
-  --accent-soft: #edf2ff;
-  --success: #279574;
-  --success-ink: #26765e;
-  --success-soft: #edf7f2;
-  --danger: #c33e48;
-  --danger-soft: #fdf0f0;
-  --warning: #ac7b29;
+  --canvas: #080f1e;
+  --surface: #0f1b2d;
+  --sidebar: #111f33;
+  --text: #e4efff;
+  --muted: #98adc9;
+  --faint: #778eab;
+  --line: #21344c;
+  --control-line: #304761;
+  --accent: #63baff;
+  --accent-hover: #91d0ff;
+  --accent-soft: #142d4c;
+  --success: #31e5ab;
+  --success-ink: #5be1b9;
+  --success-soft: #123632;
+  --danger: #ff8095;
+  --danger-soft: #351d2c;
+  --warning: #ffbb65;
   --nav: #172338;
-  --nav-text: #b8c4d6;
   --nav-muted: #91a1b9;
-  --nav-hover: #23324a;
-  --nav-selected: #2d4e8f;
-  --nav-accent: #8eb0ff;
-  --radius: 7px;
-  --shadow: 0 2px 6px #1c294005, 0 8px 24px #1c294003;
-  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --radius: 12px;
+  --shadow: 0 8px 30px #0107161a;
+  --mono: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   color: var(--text);
   background: var(--canvas);
 }
@@ -83,8 +79,23 @@ code {
   font-size: 0.92em;
   font-variant-numeric: tabular-nums;
 }
+button:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: -1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
 ::selection {
-  background: #dce6ff;
+  background: #25598b;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

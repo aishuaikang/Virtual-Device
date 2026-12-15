@@ -10,16 +10,14 @@ import (
 )
 
 func TestDroneReportsScheduleTargetsIndependently(t *testing.T) {
-	originalCfg := config.GetConfig()
-	t.Cleanup(func() { config.SetGlobalConfig(originalCfg) })
 	cfg := config.DefaultConfig()
+	cfg.Analysis.EmptyPacketProbability = 0
 	cfg.PredefinedDrones = []config.PredefinedDrone{
-		{Serial: "SIM-FAST", Model: "Air 2S", Freq: 2437, RSSI: -60},
-		{Serial: "SIM-REGULAR", Model: "Air 2S", Freq: 2450, RSSI: -60},
-		{Serial: "SIM-HOVER", Model: "Air 2S", Freq: 5800, RSSI: -60},
+		{Serial: "SIM-FAST", Model: "Air 2S", Type: "DID", Freq: 2437, RSSI: -60},
+		{Serial: "SIM-REGULAR", Model: "Air 2S", Type: "DID", Freq: 2450, RSSI: -60},
+		{Serial: "SIM-HOVER", Model: "Air 2S", Type: "DID", Freq: 5800, RSSI: -60},
 	}
-	config.SetGlobalConfig(cfg)
-	g := newMockDataGenerator(3, true)
+	g := newMockDataGenerator(cfg, 3)
 	start := time.Unix(100, 0)
 	now := start
 	g.now = func() time.Time { return now }
@@ -44,7 +42,7 @@ func TestDroneReportsScheduleTargetsIndependently(t *testing.T) {
 		t.Fatalf("unexpected automatic and fixed rates: %v, %v", live[0].ReportHz, live[2].ReportHz)
 	}
 	for range 6 {
-		if packet := g.GenerateDetectionData(2000, nil); packet == nil || !strings.Contains(packet.String(), "freq=2450.0,") {
+		if packet := g.GenerateAnalysisData(2000); packet == nil || !strings.Contains(packet.String(), "serial=SIM-REGULAR,") {
 			t.Fatalf("module scan should report only the unconfigured target: %v", packet)
 		}
 	}
@@ -58,7 +56,7 @@ func TestDroneReportsScheduleTargetsIndependently(t *testing.T) {
 			}
 			return
 		}
-		if packet == nil || !strings.Contains(packet.String(), fmt.Sprintf("sn=%s,", serial)) {
+		if packet == nil || !strings.Contains(packet.String(), fmt.Sprintf("serial=%s,", serial)) {
 			t.Fatalf("expected %s at %s, got %v", serial, now.Sub(start), packet)
 		}
 	}

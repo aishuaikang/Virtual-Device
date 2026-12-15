@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Checkbox } from "antd";
-import { config } from "../../wailsjs/go/models";
+import type { config } from "../models";
 
 const center = 160;
 const radius = 106;
