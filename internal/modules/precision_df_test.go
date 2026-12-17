@@ -27,7 +27,7 @@ func startPrecisionDFTest(t *testing.T, bearing float64) *PrecisionDFModule {
 
 func startPrecisionDFConfigTest(t *testing.T, cfg config.PrecisionDFConfig) *PrecisionDFModule {
 	t.Helper()
-	m, err := NewPrecisionDFModule(cfg, config.GPS{Lat: 31.25, Lng: 121.5})
+	m, err := NewPrecisionDFModule(cfg, config.GPS{Lat: 31.25, Lng: 121.5}, 42.125)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,10 @@ func TestPrecisionDFSingleAndScan(t *testing.T) {
 				sequence = f.Sequence
 				switch f.DataType {
 				case 101:
-					gnss = len(f.Payload) == 40
+					gnss = len(f.Payload) == 40 &&
+						math.Float64frombits(binary.LittleEndian.Uint64(f.Payload[4:12])) == 121.5 &&
+						math.Float64frombits(binary.LittleEndian.Uint64(f.Payload[12:20])) == 31.25 &&
+						math.Float32frombits(binary.LittleEndian.Uint32(f.Payload[20:24])) == 42.125
 				case 102:
 					nmea = strings.HasPrefix(string(f.Payload), "$GNRMC,")
 				case 2:

@@ -5,6 +5,7 @@ export const DEVICES = [
   { id: "analysis", icon: "route" },
   { id: "gps", icon: "pin" },
   { id: "fpv", icon: "video" },
+  { id: "dhyp", icon: "crosshair" },
   { id: "precision_df", icon: "compass" },
   { id: "directional_defense", icon: "shield" },
   { id: "directional_narrowband_defense", icon: "channels" },
@@ -63,16 +64,23 @@ export function simulationPlan(cfg: config.Config) {
   };
 }
 
-// Keep the editor preview in sync with config.resolvedGPS. A UDP listen address
-// cannot be used as the destination for the station's TCP connection.
+// Only the platform address depends on the active TCP client. A legacy scene
+// with no explicit GPS fix starts at its previous automatic station position.
 export function gpsDefaults(cfg: config.Config) {
   const { analysis } = cfg;
   const host = analysis.enabled && analysis.transport !== "udp_server"
     ? analysis.hosts?.find((address) => address.trim())?.trim() : undefined;
   return {
     host: host || "127.0.0.1",
-    position: (analysis.enabled && cfg.analysis_targets?.center_point) || cfg.center_point,
+    position: cfg.gps.position ?? (analysis.enabled ? cfg.analysis_targets?.center_point : undefined) ?? cfg.center_point,
   };
+}
+
+export function withStation(cfg: config.Config, position: config.GPS, altitude: number) {
+  return new config.Config({
+    ...cfg,
+    gps: new config.GPSConfig({ ...cfg.gps, position, altitude }),
+  });
 }
 
 // Only a loopback destination has a predictable address before the first dial.
@@ -117,6 +125,10 @@ export function batchSelection(cfg: config.Config, status: engine.Status, select
 
 export function deviceState(cfg: config.Config, id: DeviceId, status: engine.Status | null) {
   const row = moduleStatus(status, id);
+  if (id === "dhyp" && row?.running) {
+    if (row.connected) return "receiving";
+    if (row.sentCount) return "reporting";
+  }
   if (row?.running) return row.connected ? "connected" : "waiting";
   return deviceEnabled(cfg, id) ? "stopped" : "disabled";
 }

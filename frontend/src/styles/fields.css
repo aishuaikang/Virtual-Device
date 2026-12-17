@@ -77,3 +77,24 @@
 .coordinate-settings > summary:hover { color: var(--text); }
 .coordinate-settings > .form-grid { margin-top: 14px; }
 .coordinate-settings > button { padding-inline: 0; margin-top: 8px; }
+
+.hosts-field { min-width: 0; }
+.address-select input.ant-input { font: 13px var(--mono); font-variant-numeric: tabular-nums; }
+.address-select input.ant-input::placeholder { color: var(--muted); opacity: 1; }
+.address-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  width: 24px;
+  margin-inline-end: -6px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: 4px;
+}
+.address-arrow:enabled:hover { background: var(--accent-soft); color: var(--accent); }
+.address-arrow svg { transform: rotate(90deg); }
+.address-arrow[aria-expanded="true"] svg { transform: rotate(-90deg); color: var(--accent); }
+.address-arrow:disabled { color: var(--faint); }

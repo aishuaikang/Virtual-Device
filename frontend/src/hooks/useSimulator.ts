@@ -70,7 +70,7 @@ export function useSimulator() {
     setSceneRevision((value) => value + 1);
   };
 
-  const run = async (start: boolean, scope: "scene" | "fpv" = "scene") => {
+  const run = async (start: boolean, scope: "scene" | "fpv" | "dhyp" = "scene") => {
     if (executing.current || !latest.current) return false;
     executing.current = true;
     setAction(start ? "starting" : "stopping");
@@ -79,10 +79,10 @@ export function useSimulator() {
       if (start) {
         const current = await currentConfig();
         if (!current) return false;
-        if (scope === "fpv") await api.StartModule("fpv", current);
+        if (scope !== "scene") await api.StartModule(scope, current);
         else await api.StartEngine(current);
-      } else if (scope === "fpv") {
-        await api.StopModule("fpv");
+      } else if (scope !== "scene") {
+        await api.StopModule(scope);
       } else {
         await api.StopEngine();
       }

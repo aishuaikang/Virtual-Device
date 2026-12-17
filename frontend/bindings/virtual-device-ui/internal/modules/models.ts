@@ -5,6 +5,124 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as config$0 from "../config/models.js";
+
+export class DHYPSnapshot {
+    "deviceID": string;
+    "sourceIP": string;
+    "connected": boolean;
+    "sentFrames": number;
+    "commands": number;
+    "lastCommand": number;
+    "lastAccepted": boolean;
+    "lastActivityAt"?: string;
+    "active": boolean;
+    "mode": string;
+    "demo": boolean;
+    "station": config$0.GPS;
+    "position": config$0.GPS;
+    "altitude": number;
+    "offsetMeters": number;
+    "bearing": number;
+    "radius": number;
+    "cycle": number;
+    "counterClockwise": boolean;
+    "speed": number;
+    "heading": number;
+    "maxSpeed": number;
+    "delayNS": number;
+
+    /** Creates a new DHYPSnapshot instance. */
+    constructor($$source: Partial<DHYPSnapshot> = {}) {
+        if (!("deviceID" in $$source)) {
+            this["deviceID"] = "";
+        }
+        if (!("sourceIP" in $$source)) {
+            this["sourceIP"] = "";
+        }
+        if (!("connected" in $$source)) {
+            this["connected"] = false;
+        }
+        if (!("sentFrames" in $$source)) {
+            this["sentFrames"] = 0;
+        }
+        if (!("commands" in $$source)) {
+            this["commands"] = 0;
+        }
+        if (!("lastCommand" in $$source)) {
+            this["lastCommand"] = 0;
+        }
+        if (!("lastAccepted" in $$source)) {
+            this["lastAccepted"] = false;
+        }
+        if (!("active" in $$source)) {
+            this["active"] = false;
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+        if (!("demo" in $$source)) {
+            this["demo"] = false;
+        }
+        if (!("station" in $$source)) {
+            this["station"] = (new config$0.GPS());
+        }
+        if (!("position" in $$source)) {
+            this["position"] = (new config$0.GPS());
+        }
+        if (!("altitude" in $$source)) {
+            this["altitude"] = 0;
+        }
+        if (!("offsetMeters" in $$source)) {
+            this["offsetMeters"] = 0;
+        }
+        if (!("bearing" in $$source)) {
+            this["bearing"] = 0;
+        }
+        if (!("radius" in $$source)) {
+            this["radius"] = 0;
+        }
+        if (!("cycle" in $$source)) {
+            this["cycle"] = 0;
+        }
+        if (!("counterClockwise" in $$source)) {
+            this["counterClockwise"] = false;
+        }
+        if (!("speed" in $$source)) {
+            this["speed"] = 0;
+        }
+        if (!("heading" in $$source)) {
+            this["heading"] = 0;
+        }
+        if (!("maxSpeed" in $$source)) {
+            this["maxSpeed"] = 0;
+        }
+        if (!("delayNS" in $$source)) {
+            this["delayNS"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DHYPSnapshot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DHYPSnapshot {
+        const $$createField11_0 = $$createType0;
+        const $$createField12_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("station" in $$parsedSource) {
+            $$parsedSource["station"] = $$createField11_0($$parsedSource["station"]);
+        }
+        if ("position" in $$parsedSource) {
+            $$parsedSource["position"] = $$createField12_0($$parsedSource["position"]);
+        }
+        return new DHYPSnapshot($$parsedSource as Partial<DHYPSnapshot>);
+    }
+}
+
 /**
  * DirectionalDefenseAmpStatus is one narrowband amplifier's live state.
  */
@@ -178,11 +296,11 @@ export class DirectionalDefenseSnapshot {
      * Creates a new DirectionalDefenseSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): DirectionalDefenseSnapshot {
-        const $$createField3_0 = $$createType0;
-        const $$createField11_0 = $$createType2;
-        const $$createField12_0 = $$createType4;
-        const $$createField13_0 = $$createType6;
-        const $$createField14_0 = $$createType7;
+        const $$createField3_0 = $$createType1;
+        const $$createField11_0 = $$createType3;
+        const $$createField12_0 = $$createType5;
+        const $$createField13_0 = $$createType7;
+        const $$createField14_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("clientAddresses" in $$parsedSource) {
             $$parsedSource["clientAddresses"] = $$createField3_0($$parsedSource["clientAddresses"]);
@@ -281,7 +399,7 @@ export class DirectionalNarrowbandDefenseSnapshot {
      * Creates a new DirectionalNarrowbandDefenseSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): DirectionalNarrowbandDefenseSnapshot {
-        const $$createField4_0 = $$createType0;
+        const $$createField4_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("clientAddresses" in $$parsedSource) {
             $$parsedSource["clientAddresses"] = $$createField4_0($$parsedSource["clientAddresses"]);
@@ -360,7 +478,7 @@ export class PrecisionDFSnapshot {
      * Creates a new PrecisionDFSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): PrecisionDFSnapshot {
-        const $$createField5_0 = $$createType0;
+        const $$createField5_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("clientAddresses" in $$parsedSource) {
             $$parsedSource["clientAddresses"] = $$createField5_0($$parsedSource["clientAddresses"]);
@@ -370,11 +488,12 @@ export class PrecisionDFSnapshot {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = DirectionalDefenseSourceStatus.createFrom;
-const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = DirectionalDefenseFrequencyStatus.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = DirectionalDefenseAmpStatus.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = DirectionalDefensePTZStatus.createFrom;
+const $$createType0 = config$0.GPS.createFrom;
+const $$createType1 = $Create.Array($Create.Any);
+const $$createType2 = DirectionalDefenseSourceStatus.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = DirectionalDefenseFrequencyStatus.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = DirectionalDefenseAmpStatus.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = DirectionalDefensePTZStatus.createFrom;

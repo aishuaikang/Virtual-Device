@@ -9,6 +9,62 @@ import (
 	"virtual-device-ui/internal/engine"
 )
 
+func TestEditorPinsLegacyGPSPositionWhenOpeningAScene(t *testing.T) {
+	app := sceneTestApp(t)
+	app.engine = engine.New()
+	for _, tc := range []struct {
+		name     string
+		analysis bool
+	}{
+		{"analysis center", true},
+		{"scene center", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			legacy := config.DefaultConfig()
+			config.EnsureTargetProfiles(legacy)
+			legacy.GPS.Enabled = false
+			legacy.Analysis.Enabled = tc.analysis
+			legacy.AnalysisTargets.CenterPoint = config.GPS{Lat: -33.8568, Lng: 151.2153}
+			legacy.DHYP.Position = &config.GPS{Lat: 40, Lng: 80}
+			want := legacy.CenterPoint
+			if tc.analysis {
+				want = legacy.AnalysisTargets.CenterPoint
+			}
+			if err := app.sceneManager.Save(tc.name, legacy); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := app.LoadScene(tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := app.GetEditorState()
+			if state.Dirty || !reflect.DeepEqual(state.Config, cfg) || cfg.GPS.Position == nil || *cfg.GPS.Position != want {
+				t.Fatalf("editor failed to load the original GPS station: %+v", cfg.GPS)
+			}
+			cfg.Analysis.Enabled = !cfg.Analysis.Enabled
+			if err := app.SyncCurrentConfig(cfg); err != nil {
+				t.Fatal(err)
+			}
+			if got := app.GetEditorState().Config.GPS.Position; got == nil || *got != want {
+				t.Fatal("changing the module selection moved the station")
+			}
+			*cfg.GPS.Position = config.GPS{Lat: 15, Lng: -76}
+			cfg.GPS.Altitude = 12.75
+			if err := app.SaveScene(tc.name+" edited", cfg, false); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := app.LoadScene(tc.name + " edited")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(saved.GPS, cfg.GPS) || !reflect.DeepEqual(saved.DHYP, legacy.DHYP) ||
+				saved.AnalysisTargets.CenterPoint != legacy.AnalysisTargets.CenterPoint || saved.CenterPoint != legacy.CenterPoint {
+				t.Fatal("saving lost the station or changed a legacy setting")
+			}
+		})
+	}
+}
+
 func TestDeletingSelectedSceneRestoresDefaultsOrKeepsEdits(t *testing.T) {
 	for _, dirty := range []bool{false, true} {
 		app := sceneTestApp(t)

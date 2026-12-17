@@ -210,14 +210,10 @@
   align-items: center;
   gap: 5px;
 }
-.defense-hint,
 .directional-narrowband-defense-summary {
   font-size: 12px;
   color: var(--muted);
   line-height: 1.6;
-}
-.defense-hint {
-  margin-top: 14px;
 }
 .directional-narrowband-defense-board {
   display: grid;

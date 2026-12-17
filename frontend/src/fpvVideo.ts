@@ -37,3 +37,14 @@ export function canSwitchFPVPreset(settings: config.BaseConfig, status: engine.S
   return live && settings.enabled && settings.rtsp_enabled && !settings.video_file &&
     status.running && !!moduleStatus(status, "fpv")?.running && !!status.fpvRTSPURL;
 }
+
+// A wildcard listener serves every interface. Keep the backend's loopback URL
+// and offer a copyable link for each network using the actual port and path.
+export function fpvStreamURLs(url: string, host: string, interfaces: string[]) {
+  if (host.trim() !== "0.0.0.0") return [url];
+  const stream = new URL(url);
+  return [url, ...interfaces.map(ip => {
+    stream.hostname = ip;
+    return stream.href;
+  })];
+}

@@ -42,7 +42,7 @@ func TestOneRunUsesBothProfilesAndKeepsSpeedOutOfTheScene(t *testing.T) {
 			t.Fatalf("default scene left %s disabled", row.Name)
 		}
 	}
-	cfg.GPS.Enabled = false
+	cfg.GPS.Enabled, cfg.DHYP.Enabled = false, false
 	cfg.FPV.Enabled, cfg.OmnidirectionalDefense.Enabled = false, false
 	cfg.DirectionalDefense.Enabled, cfg.DirectionalNarrowbandDefense.Enabled, cfg.PrecisionDF.Enabled = false, false, false
 	// Hold the first reservation until the second is acquired.

@@ -52,6 +52,7 @@ type PrecisionDFModule struct {
 	commandListener, dataListener net.Listener
 	cfg                           config.PrecisionDFConfig
 	position                      config.GPS
+	altitude                      float64
 	stop                          chan struct{}
 	stopOnce                      sync.Once
 	wg                            sync.WaitGroup
@@ -61,7 +62,7 @@ type PrecisionDFModule struct {
 }
 
 // NewPrecisionDFModule binds both ports before the engine reports successful startup.
-func NewPrecisionDFModule(cfg config.PrecisionDFConfig, position config.GPS) (*PrecisionDFModule, error) {
+func NewPrecisionDFModule(cfg config.PrecisionDFConfig, position config.GPS, altitude float64) (*PrecisionDFModule, error) {
 	if cfg.IntervalMS < 20 || cfg.IntervalMS > 60000 {
 		return nil, fmt.Errorf("receiver interval must be 20..60000 ms")
 	}
@@ -76,7 +77,7 @@ func NewPrecisionDFModule(cfg config.PrecisionDFConfig, position config.GPS) (*P
 	}
 	return &PrecisionDFModule{
 		log:             ModuleTypePrecisionDF.Logger(),
-		commandListener: command, dataListener: data, cfg: cfg, position: position,
+		commandListener: command, dataListener: data, cfg: cfg, position: position, altitude: altitude,
 		stop:   make(chan struct{}),
 		status: PrecisionDFSnapshot{Listening: true, CommandAddress: command.Addr().String(), DataAddress: data.Addr().String()},
 	}, nil

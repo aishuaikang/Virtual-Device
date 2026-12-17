@@ -16,7 +16,7 @@ const analysisSerial = "1581SIMULATED0001"
 func dualSessionConfig(t *testing.T) *config.Config {
 	t.Helper()
 	cfg := config.DefaultConfig()
-	cfg.GPS.Enabled = false
+	cfg.GPS.Enabled, cfg.DHYP.Enabled = false, false
 	cfg.FPV.Enabled, cfg.OmnidirectionalDefense.Enabled = false, false
 	cfg.DirectionalDefense.Enabled, cfg.DirectionalNarrowbandDefense.Enabled, cfg.PrecisionDF.Enabled = false, false, false
 	cfg.Detections = cfg.Detections[:1]

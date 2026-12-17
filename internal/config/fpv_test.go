@@ -8,17 +8,18 @@ import (
 
 func TestFPVRTSPSceneSettings(t *testing.T) {
 	cfg := DefaultConfig()
-	if !cfg.FPV.RTSPEnabled || cfg.FPV.RTSPPort != 554 || cfg.FPV.Port != 10000 || cfg.FPV.VideoPreset != "coast" {
+	if !cfg.FPV.RTSPEnabled || cfg.FPV.RTSPHost != "127.0.0.1" || cfg.FPV.RTSPPort != 554 || cfg.FPV.Port != 10000 || cfg.FPV.VideoPreset != "coast" {
 		t.Fatalf("unexpected FPV defaults: %+v", cfg.FPV)
 	}
 	var old Config
 	if err := json.Unmarshal([]byte(`{"fpv":{"hosts":["127.0.0.1"],"port":10000,"deviceID":321}}`), &old); err != nil {
 		t.Fatal(err)
 	}
-	if !old.FPV.Enabled || !old.FPV.RTSPEnabled || old.FPV.RTSPPort != 554 || old.FPV.DeviceID != 321 || old.FPV.VideoPreset != "coast" {
+	if !old.FPV.Enabled || !old.FPV.RTSPEnabled || old.FPV.RTSPHost != "127.0.0.1" || old.FPV.RTSPPort != 554 || old.FPV.DeviceID != 321 || old.FPV.VideoPreset != "coast" {
 		t.Fatalf("unexpected migrated FPV settings: %+v", old.FPV)
 	}
 	cfg.FPV.VideoPreset, cfg.FPV.VideoFile = "ridge", "/videos/本地 实拍.mp4"
+	cfg.FPV.RTSPHost = "192.0.2.123"
 	for _, enabled := range []bool{false, true} {
 		cfg.FPV.RTSPEnabled, cfg.FPV.RTSPPort = enabled, 8554
 		data, err := MarshalScene(*cfg)
@@ -29,11 +30,38 @@ func TestFPVRTSPSceneSettings(t *testing.T) {
 		if err := json.Unmarshal(data, &restored); err != nil {
 			t.Fatal(err)
 		}
-		if restored.FPV.RTSPEnabled != enabled || restored.FPV.RTSPPort != 8554 || restored.FPV.Port != 10000 {
+		if restored.FPV.RTSPEnabled != enabled || restored.FPV.RTSPHost != cfg.FPV.RTSPHost || restored.FPV.RTSPPort != 8554 ||
+			restored.FPV.Port != 10000 || restored.FPV.Hosts[0] != "127.0.0.1" {
 			t.Fatalf("lost FPV settings: %+v", restored.FPV)
 		}
 		if restored.FPV.VideoPreset != "ridge" || restored.FPV.VideoFile != cfg.FPV.VideoFile {
 			t.Fatalf("lost video selection: %+v", restored.FPV)
+		}
+	}
+}
+
+func TestFPVRTSPHostValidation(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "0.0.0.0", "192.0.2.33", "169.254.1.2"} {
+		cfg := DefaultConfig()
+		cfg.FPV.RTSPHost = " " + host + " "
+		snapshot, err := ForModule(cfg, "fpv")
+		if err != nil || snapshot.FPV.RTSPHost != host {
+			t.Fatalf("valid RTSP address %q: %+v, %v", host, snapshot, err)
+		}
+	}
+	for _, host := range []string{"", " ", "bad", "255.255.255.255", "224.0.0.1", "::1", "127.0.0.1:554", "192.0.2.256"} {
+		cfg := DefaultConfig()
+		cfg.FPV.RTSPHost = host
+		if _, err := ForModule(cfg, "fpv"); err == nil || !strings.Contains(err.Error(), "FPV RTSP 监听 IP") {
+			t.Fatalf("invalid RTSP address %q: %v", host, err)
+		}
+		cfg.FPV.RTSPEnabled = false
+		if err := ValidateConfig(cfg); err != nil {
+			t.Fatalf("disabled stream blocked alerts: %v", err)
+		}
+		cfg.FPV.Enabled, cfg.FPV.RTSPEnabled = false, true
+		if err := ValidateConfig(cfg); err != nil {
+			t.Fatalf("disabled FPV blocked other modules: %v", err)
 		}
 	}
 }

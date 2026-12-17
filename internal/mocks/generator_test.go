@@ -358,6 +358,25 @@ func TestGenerateDetectionDataSimulatesDirectionInternally(t *testing.T) {
 	}
 }
 
+func TestDetectionHeartbeatKeepsSharedStation(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.GPS = config.GPSConfig{Position: &config.GPS{Lat: -33.8568432, Lng: 151.2153981}}
+	snapshot, err := config.ForModule(cfg, "detection")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, deviceID := range []int{2000, 2001} {
+		g := NewDetectionDataGenerator(snapshot, 0)
+		for range 10 {
+			heartbeat := g.GenerateDirectionHeartbeatData(deviceID).(*DirectionHeart)
+			if heartbeat.Device != deviceID || heartbeat.Latitude != cfg.GPS.Position.Lat || heartbeat.Longitude != cfg.GPS.Position.Lng ||
+				!strings.Contains(heartbeat.String(), "longi=151.215398, lati=-33.856843") {
+				t.Fatalf("heartbeat left the shared station: %s", heartbeat)
+			}
+		}
+	}
+}
+
 func TestDetectionReadingsIndependentOfHeartbeatAndTargetPositions(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.PredefinedDrones = []config.PredefinedDrone{{

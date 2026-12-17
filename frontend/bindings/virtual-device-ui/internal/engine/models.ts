@@ -157,6 +157,7 @@ export class Status {
     "directionalDefense"?: modules$0.DirectionalDefenseSnapshot | null;
     "directionalNarrowbandDefense"?: modules$0.DirectionalNarrowbandDefenseSnapshot | null;
     "precisionDF"?: modules$0.PrecisionDFSnapshot | null;
+    "dhyp"?: modules$0.DHYPSnapshot | null;
 
     /** Creates a new Status instance. */
     constructor($$source: Partial<Status> = {}) {
@@ -186,6 +187,7 @@ export class Status {
         const $$createField7_0 = $$createType12;
         const $$createField8_0 = $$createType14;
         const $$createField9_0 = $$createType16;
+        const $$createField10_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("modules" in $$parsedSource) {
             $$parsedSource["modules"] = $$createField2_0($$parsedSource["modules"]);
@@ -204,6 +206,9 @@ export class Status {
         }
         if ("precisionDF" in $$parsedSource) {
             $$parsedSource["precisionDF"] = $$createField9_0($$parsedSource["precisionDF"]);
+        }
+        if ("dhyp" in $$parsedSource) {
+            $$parsedSource["dhyp"] = $$createField10_0($$parsedSource["dhyp"]);
         }
         return new Status($$parsedSource as Partial<Status>);
     }
@@ -227,3 +232,5 @@ const $$createType13 = modules$0.DirectionalNarrowbandDefenseSnapshot.createFrom
 const $$createType14 = $Create.Nullable($$createType13);
 const $$createType15 = modules$0.PrecisionDFSnapshot.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = modules$0.DHYPSnapshot.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Dropdown } from "antd";
 import { useTranslation } from "react-i18next";
 import { AVAILABLE_LANGUAGES, LANGUAGE_LABELS, changeLanguage, getCurrentLanguage } from "../i18n";
+import { gpsDefaults } from "../devices";
 import type { useSimulator } from "../hooks/useSimulator";
 import type { config, engine } from "../models";
 import Brand from "./Brand";
@@ -20,11 +21,13 @@ interface Props {
   locked: boolean;
   enabledCount: number;
   onBatch: () => void;
+  onStation: () => void;
 }
 
-export default function HomeToolbar({ cfg, status, scene, simulator, onSceneChange, onBusy, locked, enabledCount, onBatch }: Props) {
+export default function HomeToolbar({ cfg, status, scene, simulator, onSceneChange, onBusy, locked, enabledCount, onBatch, onStation }: Props) {
   const { t } = useTranslation();
   const languageButton = useRef<HTMLButtonElement>(null);
+  const { position } = gpsDefaults(cfg);
   const [notice, setNotice] = useState<{ message: string; type: "success" | "error" } | null>(null);
   useEffect(() => {
     if (!notice) return;
@@ -43,6 +46,11 @@ export default function HomeToolbar({ cfg, status, scene, simulator, onSceneChan
             discardDraft={simulator.discardDraft} onLoad={simulator.loadConfig}
             onToast={(message, type) => setNotice({ message, type })} running={status.running} locked={locked} />
           <div className="home-tools">
+            <Button className="station-button" type="text" disabled={locked}
+              title={`${t("gps.position")} · ${position.lat}°, ${position.lng}° · ${cfg.gps.altitude} m`}
+              aria-label={t("gps.position")} aria-haspopup="dialog" onClick={onStation}>
+              <Icon name="pin" width={18} height={18} /><span>{t("gps.position")}</span>
+            </Button>
             <Button className="batch-button" type="text" disabled={locked || status.running}
               title={t("workspace.batch")} aria-label={t("workspace.batch")} onClick={onBatch}>
               <Icon name="list" width={18} height={18} /><span>{t("workspace.batch")}</span>

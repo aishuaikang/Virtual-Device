@@ -430,6 +430,7 @@ func TestDefaultConfigEnablesAllModules(t *testing.T) {
 	for name, enabled := range map[string]bool{
 		"detection":                      cfg.Detection.Enabled,
 		"analysis":                       cfg.Analysis.Enabled,
+		"dhyp":                           cfg.DHYP.Enabled,
 		"precision_df":                   cfg.PrecisionDF.Enabled,
 		"directional_defense":            cfg.DirectionalDefense.Enabled,
 		"directional_narrowband_defense": cfg.DirectionalNarrowbandDefense.Enabled,

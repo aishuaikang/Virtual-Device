@@ -55,11 +55,22 @@ describe("simulator internationalization", () => {
   test("FPV RTSP errors lead to the video settings without changing other port errors", () => {
     const listen = "fpv: FPV RTSP 监听 127.0.0.1:554 失败: ";
     expect(errorReason("FPV RTSP 端口必须在1-65535范围内")).toBe("fpv.badPort");
+    expect(errorReason("FPV RTSP 监听 IP 无效")).toBe("fpv.badHost");
+    expect(errorReason(listen + "bind: can't assign requested address")).toBe("fpv.badHost");
+    expect(errorReason(listen + "bind: cannot assign requested address")).toBe("fpv.badHost");
+    expect(errorReason(listen + "bind: The requested address is not valid in its context.")).toBe("fpv.badHost");
     expect(errorReason(listen + "bind: address already in use")).toBe("fpv.inUse");
     expect(errorReason(listen + "bind: permission denied")).toBe("fpv.permission");
     expect(errorReason(listen + "unknown error")).toBe("fpv.listen");
     expect(errorReason("bind: address already in use")).toBe("errors.addressInUse");
     expect(errorReason("bind: permission denied")).toBe("errors.permission");
+  });
+  test("common connection errors identify the settings to fix", () => {
+    expect(errorReason("detection[1]配置错误: Detection模块主机地址不能为空")).toBe("workspace.listenIP");
+    expect(errorReason("定向防御模拟器配置错误: 监听地址不能为空")).toBe("workspace.listenIP");
+    expect(errorReason("FPV配置错误: FPV模块主机地址列表不能为空")).toBe("workspace.platformAddress");
+    expect(errorReason("analysis配置错误: Analysis模块至少需要配置一个主机地址")).toBe("workspace.platformAddress");
+    expect(errorReason("精准测向模拟器配置错误: 指令与数据端口必须在1到65535之间且不能相同")).toBe("workspace.distinctPorts");
   });
   test("FPV source errors take priority over generic system errors", () => {
     expect(errorReason("fpv: FPV 视频预设无效")).toBe("fpv.invalidPreset");
@@ -73,6 +84,24 @@ describe("simulator internationalization", () => {
     expect(errorReason("GPS 端口必须在 1 到 65535 之间")).toBe("gps.badServer");
     expect(errorReason("GPS 站点坐标无效")).toBe("gps.badPosition");
     expect(errorReason("GPS 海拔无效")).toBe("gps.badPosition");
+  });
+  test("navigation spoofing errors point to the relevant module settings", () => {
+    expect(errorReason("诱骗平台地址无效")).toBe("dhyp.badServer");
+    expect(errorReason("诱骗端口必须在 1 到 65535 之间")).toBe("dhyp.badServer");
+    expect(errorReason("诱骗本机 IP 无效")).toBe("dhyp.badSource");
+    expect(errorReason("诱骗设备 ID 长度必须为 1 到 31 字节")).toBe("dhyp.badID");
+    expect(errorReason("诱骗设备 ID 不能包含英文逗号、双引号、反斜线、<、>、& 或控制字符")).toBe("dhyp.badID");
+    expect(errorReason("诱骗协议无效")).toBe("dhyp.badProtocol");
+    expect(errorReason("诱骗设备坐标无效")).toBe("dhyp.badPosition");
+    expect(errorReason("诱骗设备海拔无效")).toBe("dhyp.badPosition");
+    expect(errorReason("诱骗模块未运行")).toBe("dhyp.inactive");
+  });
+  test("spoofing UDP startup errors distinguish the local address from the platform", () => {
+    const bind = "dial udp4 192.0.2.1:0->127.0.0.1:9098: bind: cannot assign requested address";
+    expect(errorReason(new Error("dhyp: " + bind))).toBe("dhyp.badSource");
+    expect(errorReason("dhyp: dial udp4: lookup platform.invalid: no such host")).toBe("dhyp.badServer");
+    expect(errorReason("dhyp: dial udp4 192.0.2.1:9098: network is unreachable")).toBe("errors.connection");
+    expect(errorReason("analysis: " + bind)).not.toBe("dhyp.badSource");
   });
   const english = flatten(en);
   for (const [language, resource] of Object.entries(messages)) {
@@ -91,6 +120,7 @@ describe("simulator internationalization", () => {
     const ids = DEVICES.map(({ id }) => id);
     expect(Object.keys(zh.devices).sort()).toEqual([...ids].sort());
     expect(zh.devices).toMatchObject({
+      dhyp: "导航诱骗",
       directional_defense: "定向防御",
       omnidirectional_defense: "全向防御",
       directional_narrowband_defense: "定向窄带防御",

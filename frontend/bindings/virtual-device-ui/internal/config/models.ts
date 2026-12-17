@@ -117,9 +117,14 @@ export class BaseConfig {
     "port": number;
 
     /**
-     * 本机视频流
+     * 是否开启视频流
      */
     "rtsp_enabled": boolean;
+
+    /**
+     * 本机 RTSP 监听 IP，与平台告警地址独立
+     */
+    "rtsp_host": string;
 
     /**
      * 本机 RTSP 监听端口
@@ -152,6 +157,9 @@ export class BaseConfig {
         }
         if (!("rtsp_enabled" in $$source)) {
             this["rtsp_enabled"] = false;
+        }
+        if (!("rtsp_host" in $$source)) {
+            this["rtsp_host"] = "";
         }
         if (!("rtsp_port" in $$source)) {
             this["rtsp_port"] = 0;
@@ -236,6 +244,11 @@ export class Config {
     "gps": GPSConfig;
 
     /**
+     * 导航诱骗模拟器配置
+     */
+    "dhyp": DHYPConfig;
+
+    /**
      * 侦测模块配置
      */
     "detection": DetectionConfig;
@@ -304,6 +317,9 @@ export class Config {
         if (!("gps" in $$source)) {
             this["gps"] = (new GPSConfig());
         }
+        if (!("dhyp" in $$source)) {
+            this["dhyp"] = (new DHYPConfig());
+        }
         if (!("detection" in $$source)) {
             this["detection"] = (new DetectionConfig());
         }
@@ -350,6 +366,7 @@ export class Config {
         const $$createField17_0 = $$createType13;
         const $$createField18_0 = $$createType14;
         const $$createField19_0 = $$createType15;
+        const $$createField20_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("detection_targets" in $$parsedSource) {
             $$parsedSource["detection_targets"] = $$createField1_0($$parsedSource["detection_targets"]);
@@ -369,31 +386,88 @@ export class Config {
         if ("gps" in $$parsedSource) {
             $$parsedSource["gps"] = $$createField11_0($$parsedSource["gps"]);
         }
+        if ("dhyp" in $$parsedSource) {
+            $$parsedSource["dhyp"] = $$createField12_0($$parsedSource["dhyp"]);
+        }
         if ("detection" in $$parsedSource) {
-            $$parsedSource["detection"] = $$createField12_0($$parsedSource["detection"]);
+            $$parsedSource["detection"] = $$createField13_0($$parsedSource["detection"]);
         }
         if ("detections" in $$parsedSource) {
-            $$parsedSource["detections"] = $$createField13_0($$parsedSource["detections"]);
+            $$parsedSource["detections"] = $$createField14_0($$parsedSource["detections"]);
         }
         if ("joint_direction" in $$parsedSource) {
-            $$parsedSource["joint_direction"] = $$createField14_0($$parsedSource["joint_direction"]);
+            $$parsedSource["joint_direction"] = $$createField15_0($$parsedSource["joint_direction"]);
         }
         if ("fpv" in $$parsedSource) {
-            $$parsedSource["fpv"] = $$createField15_0($$parsedSource["fpv"]);
+            $$parsedSource["fpv"] = $$createField16_0($$parsedSource["fpv"]);
         }
         if ("omnidirectional_defense" in $$parsedSource) {
-            $$parsedSource["omnidirectional_defense"] = $$createField16_0($$parsedSource["omnidirectional_defense"]);
+            $$parsedSource["omnidirectional_defense"] = $$createField17_0($$parsedSource["omnidirectional_defense"]);
         }
         if ("directional_defense" in $$parsedSource) {
-            $$parsedSource["directional_defense"] = $$createField17_0($$parsedSource["directional_defense"]);
+            $$parsedSource["directional_defense"] = $$createField18_0($$parsedSource["directional_defense"]);
         }
         if ("directional_narrowband_defense" in $$parsedSource) {
-            $$parsedSource["directional_narrowband_defense"] = $$createField18_0($$parsedSource["directional_narrowband_defense"]);
+            $$parsedSource["directional_narrowband_defense"] = $$createField19_0($$parsedSource["directional_narrowband_defense"]);
         }
         if ("precision_df" in $$parsedSource) {
-            $$parsedSource["precision_df"] = $$createField19_0($$parsedSource["precision_df"]);
+            $$parsedSource["precision_df"] = $$createField20_0($$parsedSource["precision_df"]);
         }
         return new Config($$parsedSource as Partial<Config>);
+    }
+}
+
+/**
+ * DHYPConfig describes a simulated navigation deception device. Position and
+ * altitude are retained for older scenes and resolved from GPS at startup.
+ */
+export class DHYPConfig {
+    "enabled": boolean;
+    "host": string;
+    "port": number;
+    "source_ip": string;
+    "device_id": string;
+    "protocol": string;
+    "position"?: GPS | null;
+    "altitude": number;
+
+    /** Creates a new DHYPConfig instance. */
+    constructor($$source: Partial<DHYPConfig> = {}) {
+        if (!("enabled" in $$source)) {
+            this["enabled"] = false;
+        }
+        if (!("host" in $$source)) {
+            this["host"] = "";
+        }
+        if (!("port" in $$source)) {
+            this["port"] = 0;
+        }
+        if (!("source_ip" in $$source)) {
+            this["source_ip"] = "";
+        }
+        if (!("device_id" in $$source)) {
+            this["device_id"] = "";
+        }
+        if (!("protocol" in $$source)) {
+            this["protocol"] = "";
+        }
+        if (!("altitude" in $$source)) {
+            this["altitude"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DHYPConfig instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DHYPConfig {
+        const $$createField6_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("position" in $$parsedSource) {
+            $$parsedSource["position"] = $$createField6_0($$parsedSource["position"]);
+        }
+        return new DHYPConfig($$parsedSource as Partial<DHYPConfig>);
     }
 }
 
@@ -570,8 +644,8 @@ export class GPS {
 }
 
 /**
- * GPSConfig simulates a fixed station. Empty host/source and an absent position
- * are deliberate choices. Preserve them in scenes so auto mode stays automatic.
+ * GPSConfig holds the scene's shared station. Enabled controls GPS reporting
+ * only. Empty host and source addresses retain their automatic behavior.
  */
 export class GPSConfig {
     "enabled": boolean;
@@ -606,7 +680,7 @@ export class GPSConfig {
      * Creates a new GPSConfig instance from a string or object.
      */
     static createFrom($$source: any = {}): GPSConfig {
-        const $$createField4_0 = $$createType16;
+        const $$createField4_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("position" in $$parsedSource) {
             $$parsedSource["position"] = $$createField4_0($$parsedSource["position"]);
@@ -642,7 +716,7 @@ export class JointDirectionConfig {
      * Creates a new JointDirectionConfig instance from a string or object.
      */
     static createFrom($$source: any = {}): JointDirectionConfig {
-        const $$createField2_0 = $$createType18;
+        const $$createField2_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("targets" in $$parsedSource) {
             $$parsedSource["targets"] = $$createField2_0($$parsedSource["targets"]);
@@ -704,8 +778,8 @@ export class JointDirectionTarget {
      * Creates a new JointDirectionTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): JointDirectionTarget {
-        const $$createField1_0 = $$createType19;
-        const $$createField2_0 = $$createType21;
+        const $$createField1_0 = $$createType20;
+        const $$createField2_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("frequencies" in $$parsedSource) {
             $$parsedSource["frequencies"] = $$createField1_0($$parsedSource["frequencies"]);
@@ -981,17 +1055,18 @@ const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = GPS.createFrom;
 const $$createType6 = AnalysisConfig.createFrom;
 const $$createType7 = GPSConfig.createFrom;
-const $$createType8 = DetectionConfig.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = JointDirectionConfig.createFrom;
-const $$createType11 = BaseConfig.createFrom;
-const $$createType12 = OmnidirectionalDefenseConfig.createFrom;
-const $$createType13 = DirectionalDefenseConfig.createFrom;
-const $$createType14 = DirectionalNarrowbandDefenseConfig.createFrom;
-const $$createType15 = PrecisionDFConfig.createFrom;
-const $$createType16 = $Create.Nullable($$createType5);
-const $$createType17 = JointDirectionTarget.createFrom;
-const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = $Create.Array($Create.Any);
-const $$createType20 = JointDirectionSample.createFrom;
-const $$createType21 = $Create.Array($$createType20);
+const $$createType8 = DHYPConfig.createFrom;
+const $$createType9 = DetectionConfig.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = JointDirectionConfig.createFrom;
+const $$createType12 = BaseConfig.createFrom;
+const $$createType13 = OmnidirectionalDefenseConfig.createFrom;
+const $$createType14 = DirectionalDefenseConfig.createFrom;
+const $$createType15 = DirectionalNarrowbandDefenseConfig.createFrom;
+const $$createType16 = PrecisionDFConfig.createFrom;
+const $$createType17 = $Create.Nullable($$createType5);
+const $$createType18 = JointDirectionTarget.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = $Create.Array($Create.Any);
+const $$createType21 = JointDirectionSample.createFrom;
+const $$createType22 = $Create.Array($$createType21);

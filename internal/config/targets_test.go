@@ -137,9 +137,13 @@ func TestFlightOnlySettingsNeverBlockDetection(t *testing.T) {
 				t.Fatalf("hidden flight setting blocked a valid scene: %v", err)
 			}
 			tc.change(cfg.AnalysisTargets)
+			// The detector's heartbeat uses the station, not the flight profile.
+			// Pin a valid fix before testing an invalid legacy automatic center.
+			cfg.GPS.Position = &cfg.CenterPoint
 			if _, err := ForModule(cfg, "detection"); err != nil {
 				t.Fatalf("hidden flight setting blocked detection: %v", err)
 			}
+			cfg.GPS.Position = nil
 			if err := ValidateConfig(cfg); err == nil {
 				t.Fatal("accepted active invalid flight settings")
 			}
@@ -159,14 +163,14 @@ func TestOnlyConsumersOfLegacySettingsCanBlockACombinedStart(t *testing.T) {
 	EnsureTargetProfiles(cfg)
 	cfg.FPV.Enabled = false
 	cfg.OmnidirectionalDefense.Enabled = false
-	cfg.PrecisionDF.Enabled = false
 	cfg.MinPushSpeed = cfg.MaxPushSpeed + 1
+	// Precision DF follows the active GPS fix, which comes from analysis here.
 	cfg.CenterPoint.Lat = 91
 	if err := ValidateConfig(cfg); err != nil {
 		t.Fatalf("unused shared values blocked independent profiles: %v", err)
 	}
 	for name, enable := range map[string]*bool{
-		"fpv": &cfg.FPV.Enabled, "secondary": &cfg.OmnidirectionalDefense.Enabled, "location": &cfg.PrecisionDF.Enabled,
+		"fpv": &cfg.FPV.Enabled, "secondary": &cfg.OmnidirectionalDefense.Enabled,
 	} {
 		*enable = true
 		if err := ValidateConfig(cfg); err == nil {

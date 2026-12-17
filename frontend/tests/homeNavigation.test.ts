@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { config, engine } from "../src/models";
 import { DEVICES, editableCount, simulationPlan, toggleDevice, withCount } from "../src/devices";
-import { HOME_PAGES, issuePage, pageContent, pageLabel, visiblePageCount } from "../src/homeNavigation";
+import { HOME_PAGES, issueDestination, pageContent, pageLabel, visiblePageCount } from "../src/homeNavigation";
 import { modeFrom, monitorModes } from "../src/monitorModes";
 
 function scene() {
@@ -111,10 +111,43 @@ test("editing signal count never overwrites multiple detectors or a joint target
   expect(withCount(cfg, "detection", 6)).toBe(cfg);
 });
 
-test("actionable errors take the user straight to the source of the problem", () => {
-  expect(issuePage(new Error("GPS 站点坐标无效"))).toBe("gps");
-  expect(issuePage("FPV RTSP 端口必须在 1 到 65535 之间")).toBe("fpv");
-  expect(issuePage("analysis: invalid config")).toBe("analysis");
-  expect(issuePage("detection: invalid config")).toBe("detection");
-  expect(issuePage("unknown")).toBeUndefined();
+test("validation sections take precedence over error wording and open the exact editor", () => {
+  const cfg = scene();
+  const destination = (section: string) => issueDestination(new Error("invalid config", { cause: { section } }), cfg);
+  for (const { id } of DEVICES) {
+    expect(destination(id)).toEqual({ page: id, panel: "settings" });
+    expect(issueDestination(id + ": listen error", cfg)).toEqual({ page: id, panel: "settings" });
+  }
+  expect(destination("analysis_targets")).toEqual({ page: "analysis", panel: "targets" });
+  expect(destination("detection_targets")).toEqual({ page: "detection", panel: "targets" });
+  expect(destination("station")).toEqual({ page: "station" });
+  expect(issueDestination(new Error("analysis: invalid", { cause: { section: "fpv" } }), cfg))
+    .toEqual({ page: "fpv", panel: "settings" });
+  cfg.omnidirectional_defense.enabled = true;
+  expect(destination("timing")?.page).toBe("omnidirectional_defense");
+  cfg.fpv.enabled = true;
+  expect(destination("timing")?.page).toBe("fpv");
+  expect(destination("unknown")).toBeUndefined();
+});
+
+test("plain-text startup failures still identify the device or shared station", () => {
+  const cfg = scene();
+  for (const [message, page] of [
+    ["FPV RTSP 监听 IP 无效", "fpv"],
+    ["GPS 站点坐标无效", "station"], ["GPS 本机 IP 无效", "gps"],
+    ["诱骗设备 ID 长度必须为 1 到 31 字节", "dhyp"], ["FPV RTSP 端口必须在 1 到 65535 之间", "fpv"],
+    ["detection[2]配置错误: Detection模块主机地址不能为空", "detection"],
+    ["联合测向至少需要一个模拟目标", "detection"], ["analysis配置错误: 设备ID不能重复", "analysis"],
+    ["全向防御模拟器配置错误: 设备ID不能超过65535", "omnidirectional_defense"],
+    ["定向防御模拟器配置错误: 监听地址不能为空", "directional_defense"],
+    ["定向窄带防御模拟器配置错误: 监听地址不能为空", "directional_narrowband_defense"],
+    ["精准测向模拟器配置错误: 指令与数据端口必须在1到65535之间且不能相同", "precision_df"],
+  ]) {
+    expect(issueDestination(new Error(message), cfg)?.page, message).toBe(page);
+  }
+  expect(issueDestination("解析目标配置错误: 最小推送速度不能大于最大推送速度", cfg))
+    .toEqual({ page: "analysis", panel: "targets" });
+  expect(issueDestination("侦测目标 2 的带宽只能设为自动、5、10、20 或 40 MHz", cfg))
+    .toEqual({ page: "detection", panel: "targets" });
+  expect(issueDestination("unknown", cfg)).toBeUndefined();
 });

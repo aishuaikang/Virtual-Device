@@ -74,13 +74,26 @@ func keyframeID(au [][]byte) [32]byte {
 }
 
 func TestRTSPPlayback(t *testing.T) {
-	for _, protocol := range []gortsplib.Protocol{gortsplib.ProtocolTCP, gortsplib.ProtocolUDP} {
-		t.Run(protocol.String(), func(t *testing.T) {
-			s, err := Listen(0, "", "coast")
+	for _, tc := range []struct {
+		host     string
+		protocol gortsplib.Protocol
+	}{
+		{"127.0.0.1", gortsplib.ProtocolTCP},
+		{"127.0.0.1", gortsplib.ProtocolUDP},
+		{"0.0.0.0", gortsplib.ProtocolTCP},
+		{"0.0.0.0", gortsplib.ProtocolUDP},
+	} {
+		t.Run(tc.host+"/"+tc.protocol.String(), func(t *testing.T) {
+			s, err := Listen(tc.host, 0, "", "coast")
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer s.Stop()
+			for _, addr := range []string{s.rtsp.NetListener().Addr().String(), s.rtsp.UDPRTPAddress, s.rtsp.UDPRTCPAddress} {
+				if ip, _, err := net.SplitHostPort(addr); err != nil || ip != tc.host {
+					t.Fatalf("bound %q, expected IP %s", addr, tc.host)
+				}
+			}
 			// Shorten the clip to exercise a loop boundary without a ten-second test.
 			clip := s.active.Load().source.(*mp4Source)
 			clip.track.Samples = clip.track.Samples[:2]
@@ -90,7 +103,7 @@ func TestRTSPPlayback(t *testing.T) {
 			if err != nil || u.Path != "/live/1_1" || u.Hostname() != "127.0.0.1" {
 				t.Fatalf("bad playback URL: %q, %v", s.URL(), err)
 			}
-			c := &gortsplib.Client{Scheme: u.Scheme, Host: u.Host, Protocol: &protocol}
+			c := &gortsplib.Client{Scheme: u.Scheme, Host: u.Host, Protocol: &tc.protocol}
 			if err := c.Start(); err != nil {
 				t.Fatal(err)
 			}
@@ -195,8 +208,28 @@ func TestRTSPPlayback(t *testing.T) {
 	}
 }
 
+func TestPlaybackURLUsesSelectedInterface(t *testing.T) {
+	addr := net.TCPAddr{IP: net.IPv4(192, 0, 2, 25), Port: 8554}
+	if got := playbackURL(addr); got != "rtsp://192.0.2.25:8554/live/1_1" {
+		t.Fatalf("unexpected LAN URL: %q", got)
+	}
+}
+
+func TestRTSPRequiresExplicitIP(t *testing.T) {
+	for _, host := range []string{"", "localhost", "127.0.0.1:554", "::ffff:0.0.0.0"} {
+		s, err := Listen(host, 0, "", "coast")
+		if err == nil {
+			s.Stop()
+			t.Fatalf("unexpected RTSP listener for %q", host)
+		}
+		if !strings.Contains(err.Error(), "FPV RTSP 监听 IP") {
+			t.Fatalf("unexpected error for %q: %v", host, err)
+		}
+	}
+}
+
 func TestStopBeforeRunReleasesAllListeners(t *testing.T) {
-	s, err := Listen(0, "", "coast")
+	s, err := Listen("127.0.0.1", 0, "", "coast")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +260,7 @@ func TestLocalFileSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", "")
-	s, err := Listen(0, path, "coast")
+	s, err := Listen("127.0.0.1", 0, path, "coast")
 	if err != nil {
 		t.Fatal(err)
 	}

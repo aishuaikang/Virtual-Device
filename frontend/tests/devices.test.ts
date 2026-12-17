@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   DEVICES, batchSelection, deviceEnabled, deviceEndpoint, deviceState, gpsDefaults, gpsLocationIP, hasEnabledDetector, hasUnusedPresets,
-  nextDetector, simulationPlan, simulationStatus, targetProfile, toggleDevice, withTargetProfile,
+  nextDetector, simulationPlan, simulationStatus, targetProfile, toggleDevice, withStation, withTargetProfile,
 } from "../src/devices";
 import { config, engine } from "../src/models";
 
@@ -39,11 +39,11 @@ test("the location IP is the simulator address, never a remote server address", 
 
 test("FPV keeps its independent RTSP settings when toggling the alert connection", () => {
   const cfg = config.Config.createFrom({
-    fpv: { enabled: true, hosts: ["192.0.2.50"], port: 10000, rtsp_enabled: true, rtsp_port: 554, video_file: "/video/FPV 1.mp4" },
+    fpv: { enabled: true, hosts: ["192.0.2.50"], port: 10000, rtsp_enabled: true, rtsp_host: "10.0.0.2", rtsp_port: 554, video_file: "/video/FPV 1.mp4" },
   });
   expect(deviceEndpoint(cfg, "fpv")).toBe("192.0.2.50:10000");
   const disabled = toggleDevice(cfg, "fpv", false);
-  expect(disabled.fpv).toMatchObject({ enabled: false, rtsp_enabled: true, rtsp_port: 554, video_file: "/video/FPV 1.mp4" });
+  expect(disabled.fpv).toMatchObject({ enabled: false, rtsp_enabled: true, rtsp_host: "10.0.0.2", rtsp_port: 554, video_file: "/video/FPV 1.mp4" });
   expect(toggleDevice(disabled, "fpv", true).fpv).toEqual(cfg.fpv);
 });
 
@@ -288,4 +288,27 @@ test("port allocation searches the entire range and stops when every port is use
   all.push(detector(8, 4096));
   all.shift();
   expect(nextDetector(all)?.port).toBe(1);
+});
+
+test("the global GPS station survives toggles and serialization without editing explicit targets or connection settings", () => {
+  const cfg = config.Config.createFrom({
+    gps: { enabled: false, host: "gps.example", source_ip: "192.0.2.8", port: 10001 },
+    center_point: { lat: 19, lng: 118 },
+    analysis: { enabled: true, hosts: ["192.0.2.2"] },
+    analysis_targets: {
+      center_point: { lat: 21, lng: 125 },
+      predefined_drones: [{ drone_gps: { lat: 20, lng: 116 }, pilot_gps: { lat: 20, lng: 114 } }],
+    },
+    dhyp: { enabled: true, position: { lat: 25, lng: 90 }, altitude: 19 },
+  });
+  const station = new config.GPS({ lat: -33.8568, lng: 151.2153 });
+  const next = withStation(cfg, station, -5.25);
+  expect(next.gps).toMatchObject({ ...cfg.gps, position: station, altitude: -5.25 });
+  expect(cfg.gps.position).toBeUndefined();
+  expect(next.analysis_targets).toBe(cfg.analysis_targets);
+  const restored = config.Config.createFrom(JSON.stringify(toggleDevice(next, "analysis", false)));
+  expect(restored.gps.enabled).toBe(false);
+  expect(gpsDefaults(restored).position).toEqual(station);
+  expect(restored.gps.altitude).toBe(-5.25);
+  expect(restored.analysis_targets!.predefined_drones).toEqual(cfg.analysis_targets!.predefined_drones);
 });

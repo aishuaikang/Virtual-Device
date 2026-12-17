@@ -274,7 +274,7 @@ func (m *PrecisionDFModule) gnssPayload(now time.Time) []byte {
 	binary.LittleEndian.PutUint32(payload[:4], 1)
 	binary.LittleEndian.PutUint64(payload[4:12], math.Float64bits(m.position.Lng))
 	binary.LittleEndian.PutUint64(payload[12:20], math.Float64bits(m.position.Lat))
-	binary.LittleEndian.PutUint32(payload[20:24], math.Float32bits(50))
+	binary.LittleEndian.PutUint32(payload[20:24], math.Float32bits(float32(m.altitude)))
 	binary.LittleEndian.PutUint32(payload[28:32], math.Float32bits(-1))
 	binary.LittleEndian.PutUint32(payload[32:36], 12)
 	binary.LittleEndian.PutUint32(payload[36:40], uint32(now.Unix()))

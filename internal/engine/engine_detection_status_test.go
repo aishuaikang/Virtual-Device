@@ -45,7 +45,7 @@ func TestGetStatusMarksDetectionConnectedAfterUDPCommand(t *testing.T) {
 	}
 
 	cfg := config.DefaultConfig()
-	cfg.GPS.Enabled = false
+	cfg.GPS.Enabled, cfg.DHYP.Enabled = false, false
 	cfg.Analysis.Enabled = false
 	cfg.FPV.Enabled = false
 	cfg.OmnidirectionalDefense.Enabled = false

@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Button, Spin, Switch } from "antd";
 import { OpenTracksWindow } from "../../bindings/virtual-device-ui/app";
 import {
-  deviceEnabled, deviceState, gpsLocationIP, hasEnabledDetector, simulationPlan, toggleDevice,
+  deviceEnabled, deviceState, gpsDefaults, gpsLocationIP, hasEnabledDetector, simulationPlan, toggleDevice, withStation,
   type PageId, type Panel,
 } from "../devices";
-import { issuePage, pageContent, pageLabel } from "../homeNavigation";
+import { issueDestination, pageContent, pageLabel } from "../homeNavigation";
 import type { useSimulator } from "../hooks/useSimulator";
 import type { config, engine } from "../models";
 import { compactFPVURL } from "../monitorModes";
@@ -22,6 +22,7 @@ import LiveResults from "./LiveResults";
 import type { SceneState } from "./SceneSelector";
 
 const FPVHome = lazy(() => import("./FPVHome"));
+const MapPicker = lazy(() => import("./MapPicker"));
 const ModuleEditor = lazy(() => import("./ModuleEditor"));
 
 interface Props {
@@ -36,7 +37,7 @@ export default function SimulationHome({ cfg, status, simulator, scene, onSceneC
   const { t } = useTranslation();
   const { action, issue, refreshStatus, applyConfig } = simulator;
   const [sceneBusy, setSceneBusy] = useState(false);
-  const [batch, setBatch] = useState(false);
+  const [dialog, setDialog] = useState<"batch" | "station" | null>(null);
   const [selection, select] = useState<{ page: PageId; panel?: Panel }>({ page: "drones" });
   const { page } = selection;
   const { running } = status;
@@ -47,7 +48,17 @@ export default function SimulationHome({ cfg, status, simulator, scene, onSceneC
   const title = t(pageLabel(page));
   const state = page === "drones" ? null : deviceState(cfg, page, status);
   const fpvURL = mode && compactFPVURL(status, mode);
-  const issueDevice = issue && issuePage(issue.cause);
+  const destination = issue && issueDestination(issue.cause, cfg);
+  const openIssue = () => {
+    if (destination?.page === "station") setDialog("station");
+    else if (destination) select(destination);
+  };
+  // Navigate once per failed start. Polling and manual page changes must
+  // leave the user free to inspect other devices while the banner remains.
+  useLayoutEffect(() => {
+    if (issue?.messageKey === "errors.start" || issue?.messageKey === "fpv.startFailed") openIssue();
+  }, [issue]);
+
   const main = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (main.current) main.current.scrollTop = 0;
@@ -66,8 +77,8 @@ export default function SimulationHome({ cfg, status, simulator, scene, onSceneC
       className={"home-run " + (running ? "home-stop" : "home-start")} aria-label={label} aria-busy={!!action}
       title={!running && !choose ? t("workspace.batchHint") : label}
       onClick={async () => {
-        if (choose) return setBatch(true);
-        // Keep the current module in view when it joins the run. A failed start stays on the edited field's page.
+        if (choose) return setDialog("batch");
+        // Keep the current module in view when it joins the run.
         if (await simulator.run(!running) && !running) {
           select({ page: page !== "drones" && !deviceEnabled(cfg, page) ? "drones" : page });
         }
@@ -93,16 +104,16 @@ export default function SimulationHome({ cfg, status, simulator, scene, onSceneC
     <div className="home main-window">
       <HomeToolbar cfg={cfg} status={status} scene={scene} onSceneChange={onSceneChange}
         simulator={simulator} locked={locked} onBusy={setSceneBusy}
-        enabledCount={plan.enabled.length} onBatch={() => setBatch(true)} />
+        enabledCount={plan.enabled.length} onBatch={() => setDialog("batch")} onStation={() => setDialog("station")} />
       <HomeNavigation cfg={cfg} status={status} page={page} disabled={locked} onSelect={navigate} />
       <main ref={main} className={"home-main " + (idle ? "idle" : "live")} data-view={page}>
         {idle && <div className="home-floor" aria-hidden="true" />}
         {issue && (
           <div className="error-banner" role="alert">
             <ErrorMessage error={issue.cause} messageKey={issue.messageKey} />
-            {issueDevice && issueDevice !== page && (
-              <Button type="text" disabled={locked} onClick={() => navigate(issueDevice, "settings")}>
-                {t(pageLabel(issueDevice))}
+            {destination && (destination.page !== page || (page !== "fpv" && destination.panel !== panel)) && (
+              <Button type="text" disabled={locked} onClick={openIssue}>
+                {t(destination.page === "station" ? "gps.position" : pageLabel(destination.page))}
               </Button>
             )}
             <Button type="text" className="icon-button" onClick={simulator.dismissIssue} aria-label={t("app.close")}>
@@ -151,13 +162,19 @@ export default function SimulationHome({ cfg, status, simulator, scene, onSceneC
                   <GPSAddress compact ip={gpsLocationIP(status.gps.host, status.gps.sourceIP)} status={status} />}
                 {fpvURL && <FPVAddress compact url={fpvURL} />}
                 <div className="page-actions">
-                  {page !== "drones" && !running && (
+                  {page !== "drones" && (!running || (page === "dhyp" && !moduleRunning)) && (
                     <label className="module-enabled">
                       {t("workspace.enabled")}
                       <Switch checked={deviceEnabled(cfg, page)} aria-label={t("config.enableModule", { name: title })}
                         disabled={locked || (page === "detection" && !hasEnabledDetector(cfg))}
                         onChange={enabled => applyConfig(toggleDevice(cfg, page, enabled))} />
                     </label>
+                  )}
+                  {page === "dhyp" && cfg.dhyp.enabled && (!moduleRunning ||
+                    status.modules.some(row => row.running && row.name !== "dhyp")) && (
+                    <Button disabled={locked} onClick={async () => {
+                      if (await simulator.run(!moduleRunning, "dhyp")) select({ page: "dhyp" });
+                    }}>{t(moduleRunning ? "dhyp.stopOnly" : "dhyp.startOnly")}</Button>
                   )}
                   {mode && (
                     <Button type="text" className="open-tracks" aria-label={t("window.detach")} title={t("window.detach")}
@@ -178,9 +195,19 @@ export default function SimulationHome({ cfg, status, simulator, scene, onSceneC
           )}
         </Suspense>
       </main>
-      {batch && (
-        <BatchDialog cfg={cfg} status={status} onClose={() => setBatch(false)}
-          onApply={next => { setBatch(false); applyConfig(next); }} />
+      {dialog === "station" && (
+        <Suspense fallback={null}>
+          <MapPicker position={gpsDefaults(cfg).position} altitude={cfg.gps.altitude} gpsEnabled={cfg.gps.enabled}
+            precisionDFEnabled={cfg.precision_df.enabled} readOnly={running || locked} onClose={() => setDialog(null)}
+            onConfirm={(point, altitude) => {
+              applyConfig(withStation(cfg, point, altitude));
+              setDialog(null);
+            }} />
+        </Suspense>
+      )}
+      {dialog === "batch" && (
+        <BatchDialog cfg={cfg} status={status} onClose={() => setDialog(null)}
+          onApply={next => { setDialog(null); applyConfig(next); }} />
       )}
     </div>
   );

@@ -90,7 +90,7 @@ func (a *App) shouldQuit() bool {
 
 func (a *App) OpenTracksWindow(mode string) error {
 	switch mode {
-	case "detection", "analysis", "drones", "orientation", "narrowband":
+	case "detection", "analysis", "drones", "orientation", "narrowband", "dhyp":
 	default:
 		return errors.New("不支持的监看视图")
 	}

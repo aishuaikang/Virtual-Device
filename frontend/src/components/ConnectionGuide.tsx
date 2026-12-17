@@ -5,13 +5,14 @@ import Icon from "./Icon";
 
 export default function ConnectionGuide({ cfg, device, localIPs }: {
   cfg: config.Config;
-  device: Exclude<DeviceId, "gps">;
+  device: DeviceId;
   localIPs: string[];
 }) {
   const { t } = useTranslation();
-  const isUDP = device === "detection" || (device === "analysis" && cfg.analysis.transport === "udp_server");
-  const direction = isUDP ? "udp" : "hosts" in cfg[device] ? "client" : "server";
-  const role = isUDP ? "UDP Server" : direction === "client" ? "TCP Client" : "TCP Server";
+  const isUDPServer = device === "detection" || (device === "analysis" && cfg.analysis.transport === "udp_server");
+  const isClient = device === "gps" || device === "dhyp" || "hosts" in cfg[device];
+  const direction = isUDPServer ? "udp" : isClient ? "client" : "server";
+  const role = isUDPServer ? "UDP Server" : device === "dhyp" ? "UDP Client" : isClient ? "TCP Client" : "TCP Server";
   const endpoints = deviceEndpoint(cfg, device);
   const showIPs = device === "detection"
     ? detections(cfg).some((item) => item.enabled && item.host === "0.0.0.0")
@@ -26,7 +27,7 @@ export default function ConnectionGuide({ cfg, device, localIPs }: {
         <span className="guide-action">{t("workspace.details")}<Icon name="chevron" /></span>
       </summary>
       <div className="connection-body">
-        <p>{t(`connection.${direction}Hint`)}</p>
+        <p>{t(device === "dhyp" ? "connection.dhypHint" : `connection.${direction}Hint`)}</p>
         <div className="endpoint-list">
           <span>{t(direction === "client" ? "connection.platformEndpoint" : "connection.listenEndpoint")}</span>
           <code>{endpoints || "—"}</code>

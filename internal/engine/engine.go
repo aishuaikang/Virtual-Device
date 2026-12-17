@@ -24,6 +24,7 @@ var moduleOrder = []modules.ModuleType{
 	modules.ModuleTypeDirectionalDefense,
 	modules.ModuleTypePrecisionDF,
 	modules.ModuleTypeDirectionalNarrowbandDefense,
+	modules.ModuleTypeDHYP,
 }
 
 type Engine struct {
@@ -214,6 +215,17 @@ func (e *Engine) UpdateRuntimeConfig(cfg config.Config) error {
 		return fpv.video.SetPreset(cfg.FPV.VideoPreset)
 	}
 	return nil
+}
+
+// SetDHYPDemo changes the running device without editing the scene.
+func (e *Engine) SetDHYPDemo(mode string) error {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	run := e.runs[modules.ModuleTypeDHYP]
+	if run == nil || run.dhyp == nil {
+		return fmt.Errorf("导航诱骗模块未运行")
+	}
+	return run.dhyp.SetDemo(mode)
 }
 
 // SetFlightSpeed publishes one position per simulated second at every rate.

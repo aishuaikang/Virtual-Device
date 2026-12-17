@@ -1,11 +1,14 @@
 import { Button, Switch } from "antd";
 import { useTranslation } from "react-i18next";
 import { moduleStatus, toggleDevice } from "../devices";
-import { canSwitchFPVPreset } from "../fpvVideo";
+import { canSwitchFPVPreset, fpvStreamURLs } from "../fpvVideo";
+import { useAddresses } from "../hooks/useAddresses";
 import type { useSimulator } from "../hooks/useSimulator";
 import { config, type engine } from "../models";
 import ConfigEditor from "./ConfigEditor";
-import { NumberField, Toggle } from "./ConfigFields";
+import AddressField from "./AddressField";
+import { Toggle } from "./ConfigFields";
+import { PortField } from "./ConfigSection";
 import FPVAddress from "./FPVAddress";
 import FPVVideoPicker from "./FPVVideoPicker";
 import DeviceTelemetry from "./DeviceTelemetry";
@@ -22,6 +25,8 @@ export default function FPVHome({ cfg, status, simulator, busy }: {
   const { action, applyConfig } = simulator;
   const { fpv } = cfg;
   const { enabled } = fpv;
+  const addresses = useAddresses(cfg, "fpv");
+  const allInterfaces = fpv.rtsp_host.trim() === "0.0.0.0";
   const patch = (value: Partial<config.BaseConfig>) =>
     applyConfig(new config.Config({ ...cfg, fpv: { ...fpv, ...value } }));
   const running = !!moduleStatus(status, "fpv")?.running;
@@ -29,9 +34,13 @@ export default function FPVHome({ cfg, status, simulator, busy }: {
   const live = running && !action && !busy;
   const label = action ? t("app." + action) : t(running ? "fpv.stop" : "fpv.start");
   const state = running ? "state-connected" : enabled ? "state-stopped" : "state-disabled";
+  const platform = (
+    <ConfigEditor device="fpv" cfg={cfg} addresses={addresses} status={status} onChange={applyConfig}
+      disabled={locked} live={live} timingLocked={running || !!moduleStatus(status, "omnidirectional_defense")?.running} />
+  );
 
   return (
-    <div className="home-live fpv-home">
+    <div className="home-live module-workspace fpv-home">
       <header className="home-status">
         <h1 id="simulator-page-title" className="module-title">{t("monitor.fpv")}</h1>
         <span role="status" className={"device-state " + state}>
@@ -53,6 +62,7 @@ export default function FPVHome({ cfg, status, simulator, busy }: {
         </div>
       </header>
       <div className="panel-stack">
+        {!running && platform}
         {running && (
           <p className="read-only"><Icon name="info" />
             {t(canSwitchFPVPreset(cfg.fpv, status, live) ? "fpv.runtimeEditable" : "fpv.readOnly")}
@@ -71,25 +81,31 @@ export default function FPVHome({ cfg, status, simulator, busy }: {
             </header>
             {status.fpvRTSPURL ? (
               <>
-                <FPVAddress url={status.fpvRTSPURL} />
-                <p className="subtle-hint">{t("fpv.help")}</p>
+                <div className="fpv-stream-links">
+                  {fpvStreamURLs(status.fpvRTSPURL, fpv.rtsp_host, addresses.interfaces)
+                    .map(url => <FPVAddress key={url} url={url} />)}
+                </div>
+                <p className="subtle-hint">{t(allInterfaces ? "fpv.allInterfaces" : "fpv.help")}</p>
               </>
             ) : (
               <>
-                <NumberField label={t("fpv.port")} value={fpv.rtsp_port} min={1} max={65535}
-                  disabled={locked || !fpv.rtsp_enabled} onChange={rtsp_port => patch({ rtsp_port })} />
-                <p className="subtle-hint">{t("fpv.local")}</p>
+                <div className="form-grid fpv-endpoint">
+                  <AddressField label={t("fpv.host")} value={fpv.rtsp_host} addresses={addresses.listen}
+                    disabled={locked || !fpv.rtsp_enabled} onChange={rtsp_host => patch({ rtsp_host })} />
+                  <PortField label={t("fpv.port")} value={fpv.rtsp_port} disabled={locked || !fpv.rtsp_enabled}
+                    onChange={rtsp_port => patch({ rtsp_port })} />
+                </div>
+                <p className="subtle-hint">{t(allInterfaces ? "fpv.allInterfaces" : "fpv.local")}</p>
               </>
             )}
           </section>
         </div>
-        <details className="fpv-disclosure">
-          <summary><Icon name="chevron" />{t("fpv.platform")}</summary>
-          <div className="panel-stack">
-            <ConfigEditor device="fpv" cfg={cfg} status={status} onChange={applyConfig}
-              disabled={locked} live={live} timingLocked={running || !!moduleStatus(status, "omnidirectional_defense")?.running} />
-          </div>
-        </details>
+        {running && (
+          <details className="fpv-disclosure">
+            <summary><Icon name="chevron" />{t("fpv.platform")}</summary>
+            <div className="panel-stack">{platform}</div>
+          </details>
+        )}
         {running && (
           <details className="fpv-disclosure">
             <summary><Icon name="chevron" />{t("runtime.title")}</summary>

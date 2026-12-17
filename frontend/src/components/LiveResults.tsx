@@ -9,6 +9,7 @@ import SignalList from "./SignalList";
 import type { Mode } from "../monitorModes";
 import GimbalReadout from "./GimbalReadout";
 import FaceStatus from "./FaceStatus";
+import DHYPReadout from "./DHYPReadout";
 
 interface Props {
   mode: Mode;
@@ -23,15 +24,17 @@ export default function LiveResults({ mode, status, disabled, refreshStatus }: P
   const { t } = useTranslation();
   if (mode === "orientation") return <GimbalReadout status={status} />;
   if (mode === "narrowband") return <FaceStatus status={status} />;
+  if (mode === "dhyp") return <DHYPReadout status={status} disabled={disabled} refreshStatus={refreshStatus} />;
   const detection = simulationStatus(status, "detection")!;
   const analysis = simulationStatus(status, "analysis")!;
   const showFlights = mode === "analysis" || (mode === "drones" && analysis.running);
   const showSignals = mode === "detection" || (mode === "drones" && detection.running);
 
   if (!showFlights && !showSignals) {
-    if (status.gps || status.fpvRTSPURL) {
+    if (status.gps || status.fpvRTSPURL || status.dhyp) {
       return (
         <div className="live-results">
+          {status.dhyp && <DHYPReadout status={status} disabled={disabled} refreshStatus={refreshStatus} />}
           {status.fpvRTSPURL && (
             <section className="surface fpv-summary">
               <header className="section-heading"><h2><Icon name="video" />{t("fpv.stream")}</h2></header>

@@ -1,9 +1,6 @@
 package config
 
-import (
-	"fmt"
-	"slices"
-)
+import "slices"
 
 // Clone detaches every mutable part of a draft without validating or normalizing
 // it. This also preserves incomplete values while a field is being edited.
@@ -20,6 +17,10 @@ func Clone(cfg *Config) *Config {
 	if cfg.GPS.Position != nil {
 		position := *cfg.GPS.Position
 		c.GPS.Position = &position
+	}
+	if cfg.DHYP.Position != nil {
+		position := *cfg.DHYP.Position
+		c.DHYP.Position = &position
 	}
 	c.FPV.Hosts = slices.Clone(cfg.FPV.Hosts)
 	c.OmnidirectionalDefense.Hosts = slices.Clone(cfg.OmnidirectionalDefense.Hosts)
@@ -51,6 +52,8 @@ func Enabled(cfg *Config, id string) bool {
 		return cfg.Analysis.Enabled
 	case "gps":
 		return cfg.GPS.Enabled
+	case "dhyp":
+		return cfg.DHYP.Enabled
 	case "fpv":
 		return cfg.FPV.Enabled
 	case "precision_df":
@@ -70,7 +73,7 @@ func Enabled(cfg *Config, id string) bool {
 // already validated the scene. It also permits OS-assigned ports in tests.
 func ModuleSnapshot(cfg *Config, id string) (*Config, error) {
 	if !Enabled(cfg, id) {
-		return nil, fmt.Errorf("模块 %q 不存在或未启用", id)
+		return nil, invalid(id, "模块 %q 不存在或未启用", id)
 	}
 	var selected Config
 	selected.setTargets(cfg.targets())
@@ -89,6 +92,8 @@ func ModuleSnapshot(cfg *Config, id string) (*Config, error) {
 		}
 	case "gps":
 		selected.GPS = cfg.resolvedGPS()
+	case "dhyp":
+		selected.DHYP = cfg.resolvedDHYP()
 	case "fpv":
 		selected.FPV = cfg.FPV
 	case "precision_df":
@@ -100,6 +105,11 @@ func ModuleSnapshot(cfg *Config, id string) (*Config, error) {
 	case "omnidirectional_defense":
 		selected.OmnidirectionalDefense = cfg.OmnidirectionalDefense
 	}
+	// Apply the shared station after selecting the module's own target profile.
+	// Keep the fix even on a standalone snapshot that has GPS reporting off.
+	selected.GPS.Position = cfg.stationPosition()
+	selected.GPS.Altitude = cfg.GPS.Altitude
+	selected.CenterPoint = *selected.GPS.Position
 	snapshot := Clone(&selected)
 	NormalizeConfig(snapshot)
 	return snapshot, nil

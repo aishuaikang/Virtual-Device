@@ -13,6 +13,7 @@ const (
 	ModuleTypeDirectionalDefense           ModuleType = "directional_defense"
 	ModuleTypeDirectionalNarrowbandDefense ModuleType = "directional_narrowband_defense"
 	ModuleTypePrecisionDF                  ModuleType = "precision_df"
+	ModuleTypeDHYP                         ModuleType = "dhyp"
 )
 
 var moduleLabels = map[ModuleType]string{
@@ -24,6 +25,7 @@ var moduleLabels = map[ModuleType]string{
 	ModuleTypeDirectionalDefense:           "定向防御",
 	ModuleTypeDirectionalNarrowbandDefense: "定向窄带防御",
 	ModuleTypePrecisionDF:                  "精准测向",
+	ModuleTypeDHYP:                         "导航诱骗",
 }
 
 func (id ModuleType) Label() string {

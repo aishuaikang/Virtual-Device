@@ -23,6 +23,7 @@ func cloneConfig(cfg *config.Config) *config.Config {
 func normalizeConfigCopy(cfg *config.Config) *config.Config {
 	next := cloneConfig(cfg)
 	config.NormalizeConfig(next)
+	config.EnsureStationPosition(next)
 	config.EnsureTargetProfiles(next)
 	return next
 }

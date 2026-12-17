@@ -4,7 +4,9 @@ import { Button, Popconfirm } from "antd";
 import { config } from "../models";
 import { detections, nextDetector, signalCount } from "../devices";
 import { syncJointFaces } from "../jointDirection";
-import { NumberField, TextField, Toggle } from "./ConfigFields";
+import AddressField from "./AddressField";
+import { NumberField, Toggle } from "./ConfigFields";
+import { PortField } from "./ConfigSection";
 import Icon from "./Icon";
 import JointDirectionEditor from "./JointDirectionEditor";
 
@@ -40,7 +42,7 @@ export default function DetectionEditor({ cfg, addresses, disabled, live, onChan
     <>
       <section className="surface detector-editor" aria-label={t("workspace.detectors")}>
         <header className="section-heading">
-          <h2>{t("workspace.detectors")}<span className="count">{items.length}</span></h2>
+          <h2><Icon name="network" />{t("workspace.transport")}<span className="count">{items.length}</span></h2>
           <Button className="add-device" disabled={disabled || !candidate} onClick={() => {
             if (candidate) update([...items, candidate]);
           }}>
@@ -48,7 +50,7 @@ export default function DetectionEditor({ cfg, addresses, disabled, live, onChan
           </Button>
         </header>
         <div className="detector-grid detector-columns" aria-hidden="true">
-          {["workspace.enabled", "config.deviceID", "config.listenHost", "config.port", "signalEditor.count"].map((key) => (
+          {["workspace.enabled", "config.listenHost", "config.port", "config.deviceID", "signalEditor.count"].map((key) => (
             <span key={key}>{t(key)}</span>
           ))}
         </div>
@@ -68,12 +70,11 @@ export default function DetectionEditor({ cfg, addresses, disabled, live, onChan
                     onChange={(enabled) => patch({ enabled })} disabled={disabled} />
                   <strong>{t("config.deviceNumber", { index: index + 1 })}</strong>
                 </div>
+                <AddressField label={t("config.listenHost")} value={item.host}
+                  onChange={host => patch({ host })} addresses={addresses} disabled={disabled} />
+                <PortField value={item.port} onChange={port => patch({ port })} disabled={disabled} />
                 <NumberField label={t("config.deviceID")} value={item.deviceID}
                   onChange={(deviceID) => patch({ deviceID })} min={1} disabled={disabled} />
-                <TextField label={t("config.listenHost")} value={item.host}
-                  onChange={(host) => patch({ host })} options={addresses} disabled={disabled} />
-                <NumberField label={t("config.port")} value={item.port}
-                  onChange={(port) => patch({ port })} min={1} max={65535} disabled={disabled} />
                 <NumberField label={t("signalEditor.count")} min={0}
                   value={signalCount(item, joint)}
                   onChange={(drone_count) => patch({ drone_count })} disabled={disabled || joint.enabled} />

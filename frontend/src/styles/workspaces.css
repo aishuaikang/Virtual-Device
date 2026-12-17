@@ -60,7 +60,7 @@
 .main-window .connection-guide { background: #0d1b2f; border-color: var(--line); }
 .main-window .section-heading h2 svg { color: var(--accent); }
 .main-window .read-only { padding-block: 9px; }
-.main-window .module-workspace .surface > .section-heading { min-height: 30px; }
+.main-window .module-workspace .surface > .section-heading { min-height: 36px; }
 .target-layout {
   display: grid;
   align-items: start;
@@ -118,9 +118,7 @@
 .targets-section .subtle-hint:last-child { margin-bottom: 0; }
 .target-config { container: target-list / inline-size; }
 .target-options .section-heading { flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
-.target-options .section-heading .ant-btn { color: var(--accent); background: var(--accent-soft); padding-inline: 10px; }
 .target-options .form-grid { gap: 14px; align-items: end; }
-.target-options .timing-fields { margin-top: 0; }
 .target-options .signal-timing { grid-template-columns: minmax(0, 1fr); }
 .target-options .advanced .form-grid { grid-template-columns: minmax(0, 1fr); }
 .target-row { border: 0; margin: 0; padding: 12px 0 0; min-width: 0; }
@@ -154,7 +152,6 @@
 }
 @media (max-width: 920px) {
   .target-layout { grid-template-columns: minmax(0, 1fr); }
-  .target-options:has(> section + section) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .target-options .signal-timing { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
   .main-window .home-status:has(.panel-nav) .panel-nav { order: 4; flex-basis: 100%; }
   .panel-nav button { flex: 1; }
@@ -168,7 +165,6 @@
   .page-actions .home-run.ant-btn, .page-actions > .ant-btn-primary { min-width: 0; padding-inline: 10px; height: 34px; font-size: 13px; }
   .module-enabled { gap: 7px; }
   .main-window .home-live .flight-board, .main-window .home-live .overview .flight-board { --map-height: clamp(235px, 36vh, 480px); }
-  .target-options:has(> section + section) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 530px) {
   .panel-nav button { font-size: 12px; padding-inline: 5px; }
@@ -190,11 +186,17 @@
   align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.device-layout { align-items: stretch; }
 .device-layout > :only-child { grid-column: 1 / -1; }
 .device-layout .form-grid { align-items: end; gap: 16px; }
-.device-layout .section-heading, .analysis-connection .section-heading, .fpv-stream .section-heading { flex-wrap: wrap; }
-.device-layout .section-heading .ant-btn { color: var(--accent); background: var(--accent-soft); }
-.device-layout .module-editor > .form-grid:has(> .field:nth-child(3):last-child) > .field:first-child { grid-column: 1 / -1; }
+.device-layout .section-heading, .fpv-stream .section-heading { flex-wrap: wrap; }
+.device-layout .module-editor > .subtle-hint { margin-top: 16px; }
+.device-layout .connection-fields:not(:has(> .field-wide:first-child)) {
+  grid-template-columns: minmax(0, 2fr) minmax(106px, 1fr);
+}
+@media (max-width: 600px) {
+  .device-layout .connection-fields:not(:has(> .field-wide:first-child)) { grid-template-columns: minmax(0, 1fr); }
+}
 .fpv-layout { grid-template-columns: minmax(0, 1.8fr) minmax(364px, 1fr); }
 .fpv-gallery .fpv-video { margin: 0; gap: 15px; }
 .fpv-gallery .fpv-file { font-size: 15px; font-weight: 550; }
@@ -203,6 +205,8 @@
 .fpv-gallery .fpv-thumb img { transition: transform .18s; }
 .fpv-gallery .fpv-preset:hover input:enabled + .fpv-thumb img { transform: scale(1.025); }
 .fpv-stream { background-image: radial-gradient(ellipse at top right, #15376166, transparent 70%); }
+.fpv-stream .fpv-endpoint { grid-template-columns: minmax(0, 1fr) minmax(100px, 32%); align-items: end; gap: 12px; }
+.fpv-stream-links { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .fpv-stream .subtle-hint { margin-top: 13px; }
 .fpv-home .fpv-stream .fpv-address {
   padding: 9px 12px;
@@ -223,9 +227,10 @@
 .fpv-home .fpv-disclosure[open] > :last-child { margin: 8px 0 12px; }
 @media (max-width: 820px) {
   .device-layout, .fpv-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .fpv-layout:has(.fpv-address) .fpv-stream { order: -1; }
+  .fpv-layout .fpv-stream { order: -1; }
 }
 @media (max-width: 460px) {
+  .fpv-stream .fpv-endpoint { grid-template-columns: minmax(0, 1fr); }
   .fpv-gallery .fpv-presets { gap: 8px; }
   .fpv-gallery .fpv-thumb { padding: 7px; font-size: 12px; }
   .fpv-gallery .fpv-source .ant-btn { padding-inline: 9px; }

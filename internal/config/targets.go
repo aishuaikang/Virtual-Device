@@ -106,16 +106,6 @@ func (s TargetSettings) validateTiming() error {
 	return nil
 }
 
-func (s TargetSettings) validateCenter() error {
-	switch {
-	case math.IsNaN(s.CenterPoint.Lat) || s.CenterPoint.Lat < -90 || s.CenterPoint.Lat > 90:
-		return fmt.Errorf("中心点纬度必须在-90到90之间")
-	case math.IsNaN(s.CenterPoint.Lng) || s.CenterPoint.Lng < -180 || s.CenterPoint.Lng > 180:
-		return fmt.Errorf("中心点经度必须在-180到180之间")
-	}
-	return nil
-}
-
 // Detection consumes only the timing and signal fields of legacy presets.
 func (s TargetSettings) validate(includeFlight bool) error {
 	if err := s.validateTiming(); err != nil {
@@ -141,5 +131,5 @@ func (s TargetSettings) validate(includeFlight bool) error {
 	case math.IsNaN(s.MaxDistanceFromCenterPoint) || math.IsInf(s.MaxDistanceFromCenterPoint, 0) || s.MaxDistanceFromCenterPoint <= 0:
 		return fmt.Errorf("最大距离中心点距离必须大于0")
 	}
-	return s.validateCenter()
+	return nil
 }

@@ -87,7 +87,7 @@ func jointWaitTargets(t *testing.T, conn *net.UDPConn, id int) {
 
 func TestJointDirectionUDPScenario(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.GPS.Enabled = false
+	cfg.GPS.Enabled, cfg.DHYP.Enabled = false, false
 	cfg.Analysis.Enabled, cfg.FPV.Enabled, cfg.OmnidirectionalDefense.Enabled = false, false, false
 	cfg.DirectionalDefense.Enabled, cfg.PrecisionDF.Enabled = false, false
 	cfg.DirectionalNarrowbandDefense.Enabled = false

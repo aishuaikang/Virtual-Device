@@ -19,7 +19,7 @@ func TestForModuleUsesOnlyItsOwnSettings(t *testing.T) {
 	cfg.AnalysisTargets.MinPushSpeed = 50
 	cfg.Detections[0].Enabled = false
 	cfg.Analysis.Hosts[0] = " 127.0.0.1 "
-	ids := []string{"detection", "analysis", "gps", "precision_df", "fpv", "directional_defense", "directional_narrowband_defense", "omnidirectional_defense"}
+	ids := []string{"detection", "analysis", "gps", "dhyp", "precision_df", "fpv", "directional_defense", "directional_narrowband_defense", "omnidirectional_defense"}
 	for _, id := range ids {
 		t.Run(id, func(t *testing.T) {
 			one, err := ForModule(cfg, id)
@@ -52,6 +52,7 @@ func TestForModuleUsesOnlyItsOwnSettings(t *testing.T) {
 					t.Fatal("runtime config must be normalized")
 				}
 			}
+			want.CenterPoint = cfg.AnalysisTargets.CenterPoint // Legacy automatic GPS position.
 			want.PredefinedDrones = []PredefinedDrone{{Serial: want.PredefinedDrones[0].Serial, Type: "AUTO"}}
 			if !reflect.DeepEqual(one.targets(), want) {
 				t.Fatalf("runtime target settings = %+v, want %+v", one.targets(), want)
@@ -63,6 +64,50 @@ func TestForModuleUsesOnlyItsOwnSettings(t *testing.T) {
 		cfg.PredefinedDrones[0].Serial != "legacy" || cfg.Analysis.Hosts[0] != " 127.0.0.1 " ||
 		!reflect.DeepEqual(cfg.JointDirection, jointDirectionTestConfig().JointDirection) {
 		t.Fatal("runtime projection mutated the original config")
+	}
+}
+
+func TestEveryModuleUsesGPSStationEvenWithoutReporting(t *testing.T) {
+	cfg := DefaultConfig()
+	EnsureTargetProfiles(cfg)
+	station := GPS{Lat: -33.8568, Lng: 151.2153}
+	cfg.GPS = GPSConfig{Position: &station, Altitude: 42.125}
+	cfg.DetectionTargets.CenterPoint = GPS{Lat: 10, Lng: 20}
+	cfg.AnalysisTargets.CenterPoint = GPS{Lat: 30, Lng: 40}
+	cfg.DHYP.Position, cfg.DHYP.Altitude = &GPS{Lat: 50, Lng: 60}, -11
+	cfg.AnalysisTargets.PredefinedDrones = []PredefinedDrone{{
+		DroneGPS: GPS{Lat: 31, Lng: 41}, PilotGPS: GPS{Lat: 32, Lng: 42}, Type: "RID",
+	}}
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	before := Clone(cfg)
+	for _, id := range []string{"detection", "analysis", "dhyp", "precision_df", "fpv", "directional_defense", "directional_narrowband_defense", "omnidirectional_defense"} {
+		t.Run(id, func(t *testing.T) {
+			run, err := ForModule(cfg, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Engine.Start can also receive the result of a standalone projection.
+			again, err := ModuleSnapshot(run, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, snapshot := range []*Config{run, again} {
+				if snapshot.GPS.Enabled || snapshot.CenterPoint != station {
+					t.Fatalf("unexpected station %+v (GPS reporting %v)", snapshot.CenterPoint, snapshot.GPS.Enabled)
+				}
+				if id == "dhyp" && (snapshot.DHYP.Position == nil || *snapshot.DHYP.Position != station || snapshot.DHYP.Altitude != cfg.GPS.Altitude) {
+					t.Fatalf("DHYP ignored shared GPS station: %+v", snapshot.DHYP)
+				}
+				if id == "analysis" && !reflect.DeepEqual(snapshot.PredefinedDrones, cfg.AnalysisTargets.PredefinedDrones) {
+					t.Fatal("shared station overwrote explicit drone or pilot coordinates")
+				}
+			}
+		})
+	}
+	if !reflect.DeepEqual(cfg, before) {
+		t.Fatal("taking module snapshots changed the scene")
 	}
 }
 

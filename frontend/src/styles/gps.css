@@ -1,9 +1,3 @@
-.gps-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.14fr);
-  align-items: start;
-  gap: 16px;
-}
 .gps-summary {
   background: radial-gradient(ellipse at right top, #1431557a, transparent 63%), var(--surface);
 }
@@ -14,8 +8,8 @@
 }
 .gps-summary-heading { flex-wrap: wrap; min-height: 32px; }
 .gps-summary-heading h2 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.gps-icon, .gps-editor .section-heading svg { color: var(--accent); }
-.gps-summary p, .gps-follow {
+.gps-icon { color: var(--accent); }
+.gps-summary p {
   margin: 10px 0 0;
   color: var(--muted);
   font-size: 13px;
@@ -77,13 +71,11 @@
   border-radius: 6px;
   pointer-events: none;
 }
-.gps-connection, .gps-follow {
+.gps-connection {
   margin-top: 18px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
-.gps-connection .advanced { margin-top: 16px; }
-.gps-connection input::placeholder { color: var(--muted); opacity: 1; }
 .gps-connection .gps-destination { margin-top: 0; flex-wrap: wrap; gap: 6px 9px; }
 .gps-destination code { color: var(--text); font-size: 13px; }
 .gps-connection .gps-retry { color: var(--warning); }
@@ -96,24 +88,12 @@
 .gps-summary > .gps-readings { margin-block: 18px; grid-template-columns: repeat(auto-fit, minmax(min(138px, 100%), 1fr)); }
 .gps-readings dt { color: var(--muted); font-size: 12px; }
 .gps-readings dd { margin: 7px 0 0; font: 500 15px var(--mono); overflow-wrap: anywhere; }
-.gps-editor .section-heading { flex-wrap: wrap; min-height: 32px; }
-.gps-editor .section-heading .ant-btn { color: var(--accent); background: var(--accent-soft); }
-.gps-editor > .field { margin-top: 16px; }
-.gps-follow, .gps-position-mode { display: flex; align-items: center; gap: 6px; }
-.gps-follow { gap: 8px 12px; flex-wrap: wrap; }
-.gps-follow > span + span { flex: 1 1 170px; }
-.gps-position-mode { font-weight: 500; color: #bdd6f8; }
-.gps-reset.ant-btn { padding: 0; height: auto; white-space: normal; text-align: left; }
-@media (max-width: 760px) {
-  .gps-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-}
 @media (max-width: 720px) {
   .copy-address.compact { font-size: 12px; gap: 4px; padding-inline: 2px; }
 }
 @media (max-width: 560px) {
   .home-status:has(.copy-address) > [role="status"] { display: none; }
-  .gps-summary-heading, .gps-editor .section-heading { gap: 7px; }
-  .gps-editor .section-heading .ant-btn { padding-inline: 9px; }
+  .gps-summary-heading { gap: 7px; }
   .gps-readings dd { font-size: 13px; }
 }
 @media (max-width: 420px) {

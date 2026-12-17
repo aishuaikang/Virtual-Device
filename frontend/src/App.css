@@ -13,6 +13,7 @@
 @import "./styles/remote.css";
 @import "./styles/navigation.css";
 @import "./styles/workspaces.css";
+@import "./styles/dhyp.css";
 
 .loading {
   display: flex;

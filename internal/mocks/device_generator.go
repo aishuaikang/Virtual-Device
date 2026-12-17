@@ -187,19 +187,11 @@ func (m *deviceGenerator) GenerateDirectionHeartbeatData(deviceID int) fmt.Strin
 
 	num := m.faker.IntRange(1, 1000)
 
-	// 计算位移
-	distance := m.faker.Float64Range(5.0, 20.0)
-	deviceDirectionChange := m.faker.Float64Range(-90.0, 90.0)
-
-	newLat, newLng := utils.CalculateDestination(m.deviceGPS.Lat, m.deviceGPS.Lng, distance, deviceDirectionChange)
-
-	m.deviceGPS = GPS{Lat: newLat, Lng: newLng}
-
 	return &DirectionHeart{
 		Num:       num,
 		Device:    deviceID,
 		HeartBeat: num + 1,
-		Longitude: newLng,
-		Latitude:  newLat,
+		Longitude: m.deviceGPS.Lng,
+		Latitude:  m.deviceGPS.Lat,
 	}
 }

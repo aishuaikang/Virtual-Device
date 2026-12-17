@@ -112,7 +112,7 @@ func TestWindowsProfileAfterRename(t *testing.T) {
 }
 
 func TestDesktopWindowOptions(t *testing.T) {
-	for _, mode := range []string{"detection", "analysis", "drones", "orientation", "narrowband"} {
+	for _, mode := range []string{"detection", "analysis", "drones", "orientation", "narrowband", "dhyp"} {
 		t.Run(mode, func(t *testing.T) {
 			d := newTestDesktop(t)
 			if err := d.OpenTracksWindow(mode); err != nil {

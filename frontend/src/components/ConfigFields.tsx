@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AutoComplete, Collapse, Input, Switch } from "antd";
+import type { ReactNode } from "react";
+import { Collapse, Switch } from "antd";
 import { useTranslation } from "react-i18next";
 import { ClearableNumberInput, ClearableTextInput } from "./ClearableInput";
 
@@ -55,73 +55,23 @@ export function TextField({
   value,
   onChange,
   disabled,
-  options,
   placeholder,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
-  options?: string[];
   placeholder?: string;
 }) {
   return (
     <Field label={label}>
-      {options ? <AutoComplete
-        value={value}
-        onChange={onChange}
-        options={options.map((option) => ({ value: option }))}
-        filterOption={(input, option) => !!option?.value.toLowerCase().includes(input.toLowerCase())}
-        disabled={disabled}
-      >
-        <Input aria-label={label} placeholder={placeholder} spellCheck={false} allowClear />
-      </AutoComplete> : <ClearableTextInput
+      <ClearableTextInput
         aria-label={label}
         value={value}
         onValueChange={onChange}
         disabled={disabled}
         placeholder={placeholder}
         spellCheck={false}
-      />}
-    </Field>
-  );
-}
-
-export function HostsField({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: string[];
-  onChange: (value: string[]) => void;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  const text = value.join(", ");
-  const [draft, setDraft] = useState(text);
-  const focused = useRef(false);
-  useEffect(() => {
-    if (!focused.current) setDraft(text);
-  }, [text]);
-  return (
-    <Field label={t("config.servers")}>
-      <ClearableTextInput
-        value={draft}
-        aria-label={t("config.servers")}
-        onValueChange={(next) => {
-          setDraft(next);
-          onChange(next.split(/[,，\s]+/).filter(Boolean));
-        }}
-        disabled={disabled}
-        placeholder="192.168.1.10, 192.168.1.11"
-        spellCheck={false}
-        onFocus={() => {
-          focused.current = true;
-        }}
-        onBlur={() => {
-          focused.current = false;
-          setDraft(text);
-        }}
       />
     </Field>
   );

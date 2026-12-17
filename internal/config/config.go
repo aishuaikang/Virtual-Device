@@ -42,6 +42,7 @@ const (
 const DefaultRebootOfflineSeconds = 45
 
 const (
+	DefaultFPVRTSPHost = "127.0.0.1"
 	DefaultFPVRTSPPort = 554
 	DefaultFPVPreset   = "coast"
 )
@@ -51,7 +52,7 @@ func ValidateFPVPreset(preset string) error {
 	case DefaultFPVPreset, "forest", "ridge", "vineyard":
 		return nil
 	default:
-		return fmt.Errorf("FPV 视频预设无效")
+		return invalid("fpv", "FPV 视频预设无效")
 	}
 }
 
@@ -61,7 +62,8 @@ type BaseConfig struct {
 	DeviceID    int      `json:"deviceID"`     // 设备ID
 	Hosts       []string `json:"hosts"`        // 多个服务器地址
 	Port        int      `json:"port"`         // 平台告警端口
-	RTSPEnabled bool     `json:"rtsp_enabled"` // 本机视频流
+	RTSPEnabled bool     `json:"rtsp_enabled"` // 是否开启视频流
+	RTSPHost    string   `json:"rtsp_host"`    // 本机 RTSP 监听 IP，与平台告警地址独立
 	RTSPPort    int      `json:"rtsp_port"`    // 本机 RTSP 监听端口
 	VideoPreset string   `json:"video_preset"` // 内置实拍画面
 	VideoFile   string   `json:"video_file"`   // 本地视频路径，留空使用内置实拍
@@ -123,7 +125,10 @@ type PrecisionDFConfig struct {
 func (c *BaseConfig) UnmarshalJSON(data []byte) error {
 	// Older FPV scenes have no RTSP fields. Preserve explicit opt-outs on reload.
 	type rawBaseConfig BaseConfig
-	raw := rawBaseConfig{Enabled: true, RTSPEnabled: true, RTSPPort: DefaultFPVRTSPPort, VideoPreset: DefaultFPVPreset}
+	raw := rawBaseConfig{
+		Enabled: true, RTSPEnabled: true, RTSPHost: DefaultFPVRTSPHost,
+		RTSPPort: DefaultFPVRTSPPort, VideoPreset: DefaultFPVPreset,
+	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
@@ -236,6 +241,7 @@ type Config struct {
 	CenterPoint                  GPS                                `json:"center_point"`                   // 中心点
 	Analysis                     AnalysisConfig                     `json:"analysis"`                       // 解析模块配置
 	GPS                          GPSConfig                          `json:"gps"`                            // 固定站点定位
+	DHYP                         DHYPConfig                         `json:"dhyp"`                           // 导航诱骗模拟器配置
 	Detection                    DetectionConfig                    `json:"detection"`                      // 侦测模块配置
 	Detections                   []DetectionConfig                  `json:"detections"`                     // 多侦测模块配置
 	JointDirection               JointDirectionConfig               `json:"joint_direction"`                // 联合测向共享侦测目标
@@ -292,6 +298,7 @@ func NormalizeConfig(cfg *Config) {
 	cfg.Analysis.Hosts = normalizeHosts(cfg.Analysis.Hosts)
 	cfg.GPS.Host = strings.TrimSpace(cfg.GPS.Host)
 	cfg.GPS.SourceIP = strings.TrimSpace(cfg.GPS.SourceIP)
+	cfg.DHYP.normalize()
 	if cfg.Analysis.Transport == "" {
 		cfg.Analysis.Transport = AnalysisTransportTCPClient
 	}
@@ -304,6 +311,7 @@ func NormalizeConfig(cfg *Config) {
 	}
 	normalizeDetectionConfig(&cfg.Detection)
 	cfg.FPV.Hosts = normalizeHosts(cfg.FPV.Hosts)
+	cfg.FPV.RTSPHost = strings.TrimSpace(cfg.FPV.RTSPHost)
 	if cfg.FPV.VideoPreset == "" {
 		cfg.FPV.VideoPreset = DefaultFPVPreset
 	}
@@ -356,6 +364,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 		LegacyDroneCount                   *int              `json:"drone_count"`
 		Analysis                           json.RawMessage   `json:"analysis"`
 		GPS                                GPSConfig         `json:"gps"`
+		DHYP                               DHYPConfig        `json:"dhyp"`
 		Detection                          json.RawMessage   `json:"detection"`
 		Detections                         []json.RawMessage `json:"detections"`
 		JointDirection                     json.RawMessage   `json:"joint_direction"`
@@ -374,8 +383,9 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	}
 
 	var raw rawConfig
-	// Loading a scene that predates GPS must not opt it into a new TCP connection.
+	// Modules added after a scene was saved stay disabled until explicitly enabled.
 	raw.GPS.Port = DefaultGPSPort
+	raw.DHYP = defaultDHYPConfig(false)
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
@@ -385,6 +395,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 		DetectionTargets:  raw.DetectionTargets,
 		AnalysisTargets:   raw.AnalysisTargets,
 		GPS:               raw.GPS,
+		DHYP:              raw.DHYP,
 		FPV:               raw.FPV,
 		JointDirection:    JointDirectionConfig{HopIntervalMS: 1500},
 	}
@@ -483,6 +494,7 @@ func DefaultConfig() *Config {
 		MinPushSpeed: 300,
 		MaxPushSpeed: 1000,
 		GPS:          GPSConfig{Enabled: true, Port: DefaultGPSPort},
+		DHYP:         defaultDHYPConfig(true),
 		Analysis: AnalysisConfig{
 			Enabled:                true,
 			DeviceID:               "3000",
@@ -507,6 +519,7 @@ func DefaultConfig() *Config {
 			Hosts:       []string{"127.0.0.1"},
 			Port:        10000,
 			RTSPEnabled: true,
+			RTSPHost:    DefaultFPVRTSPHost,
 			RTSPPort:    DefaultFPVRTSPPort,
 			VideoPreset: DefaultFPVPreset,
 		},
@@ -622,6 +635,20 @@ func createDefaultConfigFile(configPath string) error {
 	return SaveConfig(defaultConfig, configPath)
 }
 
+// Wails sends the JSON representation of a returned error as Error.cause.
+// Keep the editor section separate from the message shown in logs and details.
+type validationError struct {
+	Section string `json:"section"`
+	err     error
+}
+
+func (e *validationError) Error() string { return e.err.Error() }
+func (e *validationError) Unwrap() error { return e.err }
+
+func invalid(section, format string, args ...any) error {
+	return &validationError{Section: section, err: fmt.Errorf(format, args...)}
+}
+
 // validateConfig 验证配置
 func validateConfig(config *Config) error {
 	if config == nil {
@@ -633,13 +660,11 @@ func validateConfig(config *Config) error {
 	root := config.targets()
 	if config.FPV.Enabled || config.OmnidirectionalDefense.Enabled {
 		if err := root.validateTiming(); err != nil {
-			return err
+			return invalid("timing", "%w", err)
 		}
 	}
-	if config.PrecisionDF.Enabled {
-		if err := root.validateCenter(); err != nil {
-			return err
-		}
+	if (config.PrecisionDF.Enabled || config.Analysis.Enabled || Enabled(config, "detection")) && !config.stationPosition().validCoordinates() {
+		return invalid("station", "GPS 站点坐标无效")
 	}
 	if err := validateDetectionGroup(config); err != nil {
 		return err
@@ -650,27 +675,35 @@ func validateConfig(config *Config) error {
 			targets = &root
 		}
 		if err := targets.validate(true); err != nil {
-			return fmt.Errorf("解析目标配置错误: %w", err)
+			return invalid("analysis_targets", "解析目标配置错误: %w", err)
 		}
 	}
 
 	// 验证Analysis配置
 	if err := validateAnalysisConfig(&config.Analysis); err != nil {
-		return fmt.Errorf("analysis配置错误: %v", err)
+		return invalid("analysis", "analysis配置错误: %w", err)
 	}
 	if config.GPS.Enabled {
 		if err := config.resolvedGPS().validate(); err != nil {
 			return err
 		}
 	}
+	if config.DHYP.Enabled {
+		if err := config.resolvedDHYP().validate(); err != nil {
+			return err
+		}
+	}
 
 	// 验证FPV配置
 	if err := validateBaseConfig(&config.FPV, "FPV"); err != nil {
-		return fmt.Errorf("FPV配置错误: %v", err)
+		return invalid("fpv", "FPV配置错误: %w", err)
 	}
 	if fpv := config.FPV; fpv.Enabled && fpv.RTSPEnabled {
+		if fpv.RTSPHost != "0.0.0.0" && !usableIPv4(fpv.RTSPHost) {
+			return invalid("fpv", "FPV RTSP 监听 IP 无效")
+		}
 		if fpv.RTSPPort < 1 || fpv.RTSPPort > 65535 {
-			return fmt.Errorf("FPV RTSP 端口必须在1-65535范围内")
+			return invalid("fpv", "FPV RTSP 端口必须在1-65535范围内")
 		}
 		if fpv.VideoFile == "" {
 			if err := ValidateFPVPreset(fpv.VideoPreset); err != nil {
@@ -681,17 +714,21 @@ func validateConfig(config *Config) error {
 
 	// 验证全向防御配置
 	if err := validateOmnidirectionalDefenseConfig(config.OmnidirectionalDefense); err != nil {
-		return fmt.Errorf("全向防御模拟器配置错误: %v", err)
+		return invalid("omnidirectional_defense", "全向防御模拟器配置错误: %w", err)
 	}
 
 	if err := validateDirectionalDefenseConfig(&config.DirectionalDefense); err != nil {
-		return fmt.Errorf("定向防御模拟器配置错误: %v", err)
+		return invalid("directional_defense", "定向防御模拟器配置错误: %w", err)
 	}
 	if err := validateDirectionalNarrowbandDefenseConfig(&config.DirectionalNarrowbandDefense); err != nil {
-		return fmt.Errorf("定向窄带防御模拟器配置错误: %v", err)
+		return invalid("directional_narrowband_defense", "定向窄带防御模拟器配置错误: %w", err)
+	}
+	// The receiver's binary GNSS frame encodes altitude as a 32-bit float.
+	if config.PrecisionDF.Enabled && (math.IsNaN(config.GPS.Altitude) || math.Abs(config.GPS.Altitude) > math.MaxFloat32) {
+		return invalid("station", "GPS 海拔超出精准测向上报范围")
 	}
 	if err := validatePrecisionDFConfig(&config.PrecisionDF); err != nil {
-		return fmt.Errorf("精准测向模拟器配置错误: %v", err)
+		return invalid("precision_df", "精准测向模拟器配置错误: %w", err)
 	}
 
 	return nil
@@ -828,11 +865,11 @@ func validateDetectionGroup(cfg *Config) error {
 		targets = *cfg.DetectionTargets
 	}
 	if err := targets.validate(false); err != nil {
-		return fmt.Errorf("侦测目标配置错误: %w", err)
+		return invalid("detection_targets", "侦测目标配置错误: %w", err)
 	}
 	for i, drone := range targets.PredefinedDrones {
 		if !validBandwidth(drone.BandwidthMHz) {
-			return fmt.Errorf("侦测目标 %d 的带宽只能设为自动、5、10、20 或 40 MHz", i+1)
+			return invalid("detection_targets", "侦测目标 %d 的带宽只能设为自动、5、10、20 或 40 MHz", i+1)
 		}
 	}
 	seen := make(map[string]int)
@@ -842,15 +879,18 @@ func validateDetectionGroup(cfg *Config) error {
 			continue
 		}
 		if err := validateDetectionConfig(device); err != nil {
-			return fmt.Errorf("detection[%d]配置错误: %w", i, err)
+			return invalid("detection", "detection[%d]配置错误: %w", i, err)
 		}
 		addr := fmt.Sprintf("%s:%d", device.Host, device.Port)
 		if first, ok := seen[addr]; ok {
-			return fmt.Errorf("detection[%d]与detection[%d]监听地址重复: %s", i, first, addr)
+			return invalid("detection", "detection[%d]与detection[%d]监听地址重复: %s", i, first, addr)
 		}
 		seen[addr] = i
 	}
-	return validateJointDirection(cfg)
+	if err := validateJointDirection(cfg); err != nil {
+		return invalid("detection", "%w", err)
+	}
+	return nil
 }
 
 // validateDetectionConfig 验证侦测模块配置

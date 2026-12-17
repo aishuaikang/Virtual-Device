@@ -66,9 +66,8 @@ func (a *App) LoadScene(name string) (config.Config, error) {
 			return config.Config{}, err
 		}
 	}
-	config.EnsureTargetProfiles(cfg)
 	a.setConfigBaseline(cfg, name)
-	return *cfg, nil
+	return a.GetEditorState().Config, nil
 }
 
 func (a *App) SaveScene(name string, cfg config.Config, overwrite bool) error {

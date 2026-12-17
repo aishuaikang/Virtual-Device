@@ -5,6 +5,7 @@ export {
     AnalysisConfig,
     BaseConfig,
     Config,
+    DHYPConfig,
     DetectionConfig,
     DirectionalDefenseConfig,
     DirectionalNarrowbandDefenseConfig,

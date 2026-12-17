@@ -130,6 +130,10 @@ export function SelectFPVVideo(currentPath: string, title: string): $Cancellable
     return $Call.ByID(504031034, currentPath, title);
 }
 
+export function SetDHYPDemo(mode: string): $CancellablePromise<void> {
+    return $Call.ByID(3706129417, mode);
+}
+
 export function SetDroneFlight(id: string, heading: number, speed: number, manual: boolean): $CancellablePromise<void> {
     return $Call.ByID(2399132381, id, heading, speed, manual);
 }

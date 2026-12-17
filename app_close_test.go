@@ -11,7 +11,9 @@ import (
 
 func sceneTestApp(t *testing.T) *App {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	manager, err := scenes.NewManager()
 	if err != nil {
 		t.Fatal(err)

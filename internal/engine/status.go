@@ -57,6 +57,7 @@ type Status struct {
 	DirectionalDefense           *modules.DirectionalDefenseSnapshot           `json:"directionalDefense,omitempty"`
 	DirectionalNarrowbandDefense *modules.DirectionalNarrowbandDefenseSnapshot `json:"directionalNarrowbandDefense,omitempty"`
 	PrecisionDF                  *modules.PrecisionDFSnapshot                  `json:"precisionDF,omitempty"`
+	DHYP                         *modules.DHYPSnapshot                         `json:"dhyp,omitempty"`
 }
 
 // GetStatus always returns every module, including stopped modules. A running

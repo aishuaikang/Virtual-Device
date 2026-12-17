@@ -107,9 +107,6 @@ func TestGPSRejectsUnusableFixesAndEndpointsOnlyWhenEnabled(t *testing.T) {
 		{"host with port", func(g *GPSConfig) { g.Host = "127.0.0.1:10001" }},
 		{"invalid source", func(g *GPSConfig) { g.SourceIP = "not.an.ip" }},
 		{"multicast source", func(g *GPSConfig) { g.SourceIP = "224.0.0.1" }},
-		{"non-finite altitude", func(g *GPSConfig) { g.Altitude = math.Inf(1) }},
-		{"latitude", func(g *GPSConfig) { g.Position = &GPS{Lat: 91, Lng: 10} }},
-		{"longitude", func(g *GPSConfig) { g.Position = &GPS{Lat: 45, Lng: math.NaN()} }},
 		{"zero axis", func(g *GPSConfig) { g.Position = &GPS{Lng: 110} }},
 		{"rounded to zero", func(g *GPSConfig) { g.Position = &GPS{Lat: 45, Lng: 1e-10} }},
 		{"near origin", func(g *GPSConfig) { g.Position = &GPS{Lat: -0.02, Lng: 0.09} }},
@@ -126,6 +123,48 @@ func TestGPSRejectsUnusableFixesAndEndpointsOnlyWhenEnabled(t *testing.T) {
 			cfg.GPS.Enabled = false
 			if err := ValidateConfig(cfg); err != nil {
 				t.Fatalf("inactive GPS blocked another module: %v", err)
+			}
+		})
+	}
+}
+
+func TestStationValidationUsesOnlyTheSharedGPSFix(t *testing.T) {
+	cfg := DefaultConfig()
+	EnsureTargetProfiles(cfg)
+	cfg.GPS.Position = &GPS{Lat: 45, Lng: 89}
+	cfg.CenterPoint.Lat = 91
+	cfg.AnalysisTargets.CenterPoint.Lng = 182
+	cfg.DHYP.Position, cfg.DHYP.Altitude = &GPS{Lat: -92}, math.Inf(1)
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("unused legacy coordinates blocked the active station: %v", err)
+	}
+	for _, id := range []string{"gps", "dhyp", "precision_df", "analysis", "detection"} {
+		t.Run(id, func(t *testing.T) {
+			if _, err := ForModule(cfg, id); err != nil {
+				t.Fatalf("unused settings blocked individual start: %v", err)
+			}
+			bad := Clone(cfg)
+			bad.GPS.Enabled = id == "gps"
+			bad.DHYP.Enabled = id == "dhyp"
+			bad.PrecisionDF.Enabled = id == "precision_df"
+			bad.Analysis.Enabled = id == "analysis"
+			bad.DetectionDisabled = id != "detection"
+			for _, point := range []GPS{{Lat: 91, Lng: 10}, {Lat: 45, Lng: math.NaN()}} {
+				bad.GPS.Position = &point
+				if err := ValidateConfig(bad); err == nil {
+					t.Fatal("scene accepted an invalid shared station")
+				}
+				if _, err := ForModule(bad, id); err == nil {
+					t.Fatal("module accepted an invalid shared station")
+				}
+			}
+			bad.GPS.Position, bad.GPS.Altitude = cfg.GPS.Position, math.Inf(1)
+			usesAltitude := bad.GPS.Enabled || bad.DHYP.Enabled || bad.PrecisionDF.Enabled
+			if err := ValidateConfig(bad); (err != nil) != usesAltitude {
+				t.Fatalf("unexpected altitude validation: %v", err)
+			}
+			if _, err := ForModule(bad, id); (err != nil) != usesAltitude {
+				t.Fatalf("unexpected standalone altitude validation: %v", err)
 			}
 		})
 	}

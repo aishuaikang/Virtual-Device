@@ -36,6 +36,7 @@ type session struct {
 	flightTicker *time.Ticker
 	joint        *mocks.JointDirectionState
 	omni         modules.OmnidirectionalDefenseModule
+	dhyp         *modules.DHYPModule
 	video        *fpvvideo.Server
 	snapshot     func(*Status, *ModuleStatus)
 }
@@ -131,7 +132,7 @@ func prepare(id modules.ModuleType, cfg *config.Config) (*session, error) {
 		}
 	case modules.ModuleTypeFPV:
 		if cfg.FPV.RTSPEnabled {
-			video, err := fpvvideo.Listen(cfg.FPV.RTSPPort, cfg.FPV.VideoFile, cfg.FPV.VideoPreset)
+			video, err := fpvvideo.Listen(cfg.FPV.RTSPHost, cfg.FPV.RTSPPort, cfg.FPV.VideoFile, cfg.FPV.VideoPreset)
 			if err != nil {
 				return nil, err
 			}
@@ -171,7 +172,7 @@ func prepare(id modules.ModuleType, cfg *config.Config) (*session, error) {
 			row.ClientAddresses = s.ClientAddresses
 		}
 	case modules.ModuleTypePrecisionDF:
-		m, err := modules.NewPrecisionDFModule(cfg.PrecisionDF, cfg.CenterPoint)
+		m, err := modules.NewPrecisionDFModule(cfg.PrecisionDF, cfg.CenterPoint, cfg.GPS.Altitude)
 		if err != nil {
 			return nil, err
 		}
@@ -201,6 +202,23 @@ func prepare(id modules.ModuleType, cfg *config.Config) (*session, error) {
 			row.SentCount = int64(s.SentFrames)
 			row.LastActivityAt = s.LastActivityAt
 			row.ClientAddresses = s.ClientAddresses
+		}
+	case modules.ModuleTypeDHYP:
+		m, err := modules.NewDHYPModule(cfg.DHYP)
+		if err != nil {
+			return nil, err
+		}
+		run.dhyp = m
+		run.add(m.Start, m.Stop)
+		run.snapshot = func(status *Status, row *ModuleStatus) {
+			s := m.Snapshot()
+			status.DHYP = &s
+			row.Connected = s.Connected
+			if s.Connected {
+				row.ConnectionCount = 1
+			}
+			row.SentCount = int64(s.SentFrames)
+			row.LastActivityAt = s.LastActivityAt
 		}
 	default:
 		return nil, fmt.Errorf("未知模块 %q", id)

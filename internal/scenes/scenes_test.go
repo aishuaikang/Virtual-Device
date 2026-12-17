@@ -252,7 +252,7 @@ func TestIndependentTargetProfilesSurviveSceneBackup(t *testing.T) {
 	}
 	if detection.PredefinedDrones[0].Serial != "detector" || analysis.PredefinedDrones[0].Serial != "parser" ||
 		detection.RandomDroneRefreshInterval != 0 || analysis.RandomDroneRefreshInterval != cfg.RandomDroneRefreshInterval ||
-		analysis.CenterPoint != draft.AnalysisTargets.CenterPoint || detection.CenterPoint != cfg.CenterPoint {
+		analysis.CenterPoint != draft.AnalysisTargets.CenterPoint || detection.CenterPoint != analysis.CenterPoint {
 		t.Fatal("backup changed or combined independent target profiles")
 	}
 	old, err := manager.Load("legacy")

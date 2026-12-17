@@ -3,6 +3,8 @@ package main
 import (
 	"log"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -129,10 +131,11 @@ func TestServiceLifecycleLeavesProcessLoggerAlone(t *testing.T) {
 
 func TestLoadLegacySceneLeavesOriginalIntact(t *testing.T) {
 	app := sceneTestApp(t)
-	legacy := config.DefaultConfig()
-	legacy.AnalysisTargets, legacy.DetectionTargets = nil, nil
-	legacy.MinPushSpeed = 125
-	if err := app.sceneManager.Save("v2", legacy); err != nil {
+	// Write the original format directly. Saving with today's defaults would
+	// add a DHYP selection that did not exist when this scene was created.
+	const legacy = `{"min_push_speed":125,"gps":{"enabled":true,"position":{"lat":12,"lng":34}}}`
+	path := filepath.Join(os.Getenv("HOME"), ".drone-simulator", "scenes", "v2.json")
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := app.LoadScene("v2")
@@ -142,20 +145,24 @@ func TestLoadLegacySceneLeavesOriginalIntact(t *testing.T) {
 	if cfg.AnalysisTargets == nil || cfg.DetectionTargets == nil || cfg.DetectionTargets.MinPushSpeed != 125 {
 		t.Fatal("legacy values were not applied to both simulation profiles")
 	}
+	if state := app.GetEditorState(); state.Dirty || state.Scene != "v2" || !cfg.GPS.Enabled || cfg.DHYP.Enabled || state.Config.DHYP.Enabled {
+		t.Fatal("opening a legacy scene changed its selection or marked it dirty")
+	}
 	cfg.AnalysisTargets.MinPushSpeed = 250
+	cfg.DHYP.Enabled = true
 	if cfg.DetectionTargets.MinPushSpeed != 125 || app.GetEditorState().Config.AnalysisTargets.MinPushSpeed != 125 {
 		t.Fatal("simulation profiles or editor draft shared mutable state")
 	}
 	if err := app.SaveScene("v3", cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	original, err := app.sceneManager.Load("v2")
-	if err != nil || original.AnalysisTargets != nil || original.DetectionTargets != nil {
-		t.Fatalf("reading a legacy scene modified its contents: %v", err)
+	original, err := os.ReadFile(path)
+	if err != nil || string(original) != legacy {
+		t.Fatalf("loading and saving a copy changed the original scene: %v", err)
 	}
 	stored, err := app.LoadScene("v3")
-	if err != nil || stored.AnalysisTargets.MinPushSpeed != 250 || stored.DetectionTargets.MinPushSpeed != 125 {
-		t.Fatalf("per-simulation profiles lost after save: %v", err)
+	if err != nil || !stored.DHYP.Enabled || !stored.GPS.Enabled || stored.AnalysisTargets.MinPushSpeed != 250 || stored.DetectionTargets.MinPushSpeed != 125 {
+		t.Fatalf("module selection or per-simulation profiles lost after save: %v", err)
 	}
 }
 

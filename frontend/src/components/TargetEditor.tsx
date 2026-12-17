@@ -1,4 +1,3 @@
-import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, InputNumber, Select } from "antd";
 import { config } from "../models";
@@ -10,8 +9,6 @@ import PresetHeading from "./PresetHeading";
 import {
   editableCount, hasUnusedPresets, targetProfile, withCount, withTargetProfile, type Simulation,
 } from "../devices";
-
-const MapPicker = lazy(() => import("./MapPicker"));
 
 interface Props {
   mode: Simulation;
@@ -161,11 +158,6 @@ export default function TargetEditor(props: Props) {
         )}
       </section>
       <div className="panel-stack target-options">
-        {!signals && (
-          <section className="surface">
-            <CenterFields cfg={cfg} patch={patch} disabled={disabled} />
-          </section>
-        )}
         <section className="surface">
           <header className="section-heading"><h2><Icon name="wave" />{t("home.reporting")}</h2></header>
           <TimingFields cfg={cfg} patch={patch} disabled={disabled} signalRefresh={signals} />
@@ -189,68 +181,6 @@ interface CommonFields {
   cfg: config.TargetSettings;
   patch: (value: Partial<config.TargetSettings>) => void;
   disabled: boolean;
-}
-
-export function CenterFields({ cfg, patch, disabled, title }: {
-  cfg: Pick<config.TargetSettings, "center_point">;
-  patch: (value: Pick<config.TargetSettings, "center_point">) => void;
-  disabled: boolean;
-  title?: string;
-}) {
-  const { t } = useTranslation();
-  const [showMap, setShowMap] = useState(false);
-  return (
-    <>
-      <div className="section-heading">
-        <h2>{title ?? t("config.centerPoint")}</h2>
-        <Button type="text"
-          className="button button-quiet"
-          disabled={disabled}
-          onClick={() => setShowMap(true)}
-        >
-          <Icon name="pin" />
-          {t("config.map")}
-        </Button>
-      </div>
-      <div className="form-grid">
-        <NumberField
-          label={t("config.lat")}
-          value={cfg.center_point.lat}
-          onChange={(lat) =>
-            patch({ center_point: { ...cfg.center_point, lat } })
-          }
-          min={-90}
-          max={90}
-          step="any"
-          disabled={disabled}
-        />
-        <NumberField
-          label={t("config.lng")}
-          value={cfg.center_point.lng}
-          onChange={(lng) =>
-            patch({ center_point: { ...cfg.center_point, lng } })
-          }
-          min={-180}
-          max={180}
-          step="any"
-          disabled={disabled}
-        />
-      </div>
-      {showMap && (
-        <Suspense fallback={<p>{t("app.loading")}</p>}>
-          <MapPicker
-            lat={cfg.center_point.lat}
-            lng={cfg.center_point.lng}
-            onClose={() => setShowMap(false)}
-            onConfirm={(lat, lng) => {
-              patch({ center_point: { lat, lng } });
-              setShowMap(false);
-            }}
-          />
-        </Suspense>
-      )}
-    </>
-  );
 }
 
 export function TimingFields({ cfg, patch, disabled, signalRefresh }: CommonFields & { signalRefresh?: boolean }) {

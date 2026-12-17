@@ -8,6 +8,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"net"
+	"net/netip"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -44,13 +46,17 @@ type Server struct {
 	done    chan struct{}
 }
 
-func localAddress(port int) string {
-	return fmt.Sprintf("127.0.0.1:%d", port)
+func listenAddress(host string, port int) string {
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // Listen reserves the endpoint synchronously so a failed scene start can
 // release it even if the playback worker has never run.
-func Listen(port int, path, preset string) (*Server, error) {
+func Listen(host string, port int, path, preset string) (*Server, error) {
+	// Only an explicit wildcard may expose the stream on every interface.
+	if ip, err := netip.ParseAddr(host); err != nil || !ip.Is4() {
+		return nil, errors.New("FPV RTSP 监听 IP 无效")
+	}
 	if path != "" {
 		preset = ""
 	}
@@ -79,9 +85,9 @@ func Listen(port int, path, preset string) (*Server, error) {
 	}
 	s := &Server{encoder: encoder, play: make(chan struct{}, 1), done: make(chan struct{})}
 	s.active.Store(&playback{source: src, first: first, preset: preset})
-	if err := s.bind(port); err != nil {
+	if err := s.bind(host, port); err != nil {
 		src.close()
-		return nil, fmt.Errorf("FPV RTSP 监听 %s 失败: %w", localAddress(port), err)
+		return nil, fmt.Errorf("FPV RTSP 监听 %s 失败: %w", listenAddress(host, port), err)
 	}
 	s.stream = &gortsplib.ServerStream{
 		Server: s.rtsp,
@@ -108,7 +114,7 @@ func Listen(port int, path, preset string) (*Server, error) {
 	return s, nil
 }
 
-func (s *Server) bind(port int) error {
+func (s *Server) bind(host string, port int) error {
 	// RTSP clients negotiate consecutive, even/odd UDP ports for RTP/RTCP.
 	// Retry only a collision on these private ports, never change the public URL.
 	for attempt := 0; ; attempt++ {
@@ -116,9 +122,9 @@ func (s *Server) bind(port int) error {
 		s.rtsp = &gortsplib.Server{
 			Handler:        s,
 			Listen:         listenRTSP,
-			RTSPAddress:    localAddress(port),
-			UDPRTPAddress:  localAddress(rtpPort),
-			UDPRTCPAddress: localAddress(rtpPort + 1),
+			RTSPAddress:    listenAddress(host, port),
+			UDPRTPAddress:  listenAddress(host, rtpPort),
+			UDPRTCPAddress: listenAddress(host, rtpPort+1),
 		}
 		err := s.rtsp.Start()
 		var op *net.OpError
@@ -133,7 +139,15 @@ func (s *Server) URL() string {
 	if !s.ready.Load() {
 		return ""
 	}
-	return "rtsp://" + localAddress(s.rtsp.NetListener().Addr().(*net.TCPAddr).Port) + streamPath
+	return playbackURL(*s.rtsp.NetListener().Addr().(*net.TCPAddr))
+}
+
+func playbackURL(addr net.TCPAddr) string {
+	if addr.IP.IsUnspecified() {
+		// Provide a playable local URL when listening on every interface.
+		addr.IP = net.IPv4(127, 0, 0, 1)
+	}
+	return "rtsp://" + addr.String() + streamPath
 }
 
 func (s *Server) Stop() {

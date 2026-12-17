@@ -114,6 +114,10 @@ func (a *App) GetFlightTracks(after map[string]int64) map[string][]mocks.FlightP
 	return a.engine.FlightTracks(after)
 }
 
+func (a *App) SetDHYPDemo(mode string) error {
+	return a.engine.SetDHYPDemo(mode)
+}
+
 func (a *App) SetFlightSpeed(multiplier int) error {
 	return a.engine.SetFlightSpeed(multiplier)
 }

@@ -85,20 +85,22 @@ func TestFPVVideoAndReportsHaveIndependentPorts(t *testing.T) {
 }
 
 func TestFPVVideoBindConflictAndOptOut(t *testing.T) {
-	busy, err := net.Listen("tcp4", "127.0.0.1:0")
+	busy, err := net.Listen("tcp4", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer busy.Close()
 	cfg := dualSessionConfig(t)
 	cfg.FPV.Enabled = true
+	cfg.FPV.RTSPHost = "0.0.0.0"
 	cfg.FPV.RTSPPort = busy.Addr().(*net.TCPAddr).Port
 	e := New()
 	defer e.Stop()
 	if err := e.StartModule("detection", cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Start(cfg); !errors.Is(err, syscall.EADDRINUSE) || !strings.Contains(err.Error(), "FPV RTSP") {
+	want := fmt.Sprintf("FPV RTSP 监听 0.0.0.0:%d", cfg.FPV.RTSPPort)
+	if err := e.Start(cfg); !errors.Is(err, syscall.EADDRINUSE) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("expected FPV listener error, got %v", err)
 	}
 	if status := assertSessions(t, e, "detection"); status.FPVRTSPURL != "" {
@@ -122,8 +124,9 @@ func TestFPVVideoBindConflictAndOptOut(t *testing.T) {
 	if err := e.StartModule("fpv", cfg); err != nil {
 		t.Fatal(err)
 	}
-	if assertSessions(t, e, "detection", "analysis", "fpv").FPVRTSPURL == "" {
-		t.Fatal("no video after the port became available")
+	url := fmt.Sprintf("rtsp://127.0.0.1:%d/live/1_1", cfg.FPV.RTSPPort)
+	if got := assertSessions(t, e, "detection", "analysis", "fpv").FPVRTSPURL; got != url {
+		t.Fatalf("unexpected URL after the port became available: %q", got)
 	}
 	if err := e.StopModule("fpv"); err != nil {
 		t.Fatal(err)

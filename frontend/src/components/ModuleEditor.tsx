@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { isSimulation, moduleStatus, type DeviceId, type Panel } from "../devices";
+import { useAddresses } from "../hooks/useAddresses";
 import type { config, engine } from "../models";
 import ConfigEditor from "./ConfigEditor";
 import DeviceTelemetry from "./DeviceTelemetry";
@@ -18,6 +19,7 @@ interface Props {
 
 export default function ModuleEditor({ cfg, status, device, panel, locked, applyConfig, onPanel }: Props) {
   const { t } = useTranslation();
+  const addresses = useAddresses(cfg, device);
   const running = !!moduleStatus(status, device)?.running;
   const live = running && !locked;
   const hint = device === "detection" && panel === "settings" && cfg.joint_direction.enabled
@@ -36,8 +38,8 @@ export default function ModuleEditor({ cfg, status, device, panel, locked, apply
           applyConfig={applyConfig} onDevices={() => onPanel("settings")} />
       ) : (
         <>
-          {running && device !== "gps" && <DeviceTelemetry device={device} status={status} />}
-          <ConfigEditor cfg={cfg} device={device} status={status} onChange={applyConfig}
+          {running && device !== "gps" && device !== "dhyp" && <DeviceTelemetry device={device} status={status} />}
+          <ConfigEditor cfg={cfg} device={device} addresses={addresses} status={status} onChange={applyConfig}
             disabled={running || locked} live={live} timingLocked={timingLocked} />
         </>
       )}

@@ -24,7 +24,7 @@
 .home-toolbar .scene-select .ant-select-prefix { display: flex; color: var(--accent); margin-right: 9px; }
 .home-toolbar .scene-select.ant-select-disabled .ant-select-selection-item { color: #b7cce5; }
 .home-tools { margin-inline-start: auto; flex: none; gap: 8px; }
-.home-toolbar .scene-save, .home-toolbar .batch-button, .language-button {
+.home-toolbar .scene-save, .home-toolbar .batch-button, .home-toolbar .station-button, .language-button {
   flex: none;
   font-size: 13px;
   color: #b3c7e0;
@@ -35,7 +35,7 @@
   padding: 0 10px;
   border-radius: 7px;
 }
-.home-toolbar .scene-save:disabled, .home-toolbar .batch-button:disabled { color: var(--faint); }
+.home-toolbar .scene-save:disabled, .home-toolbar .home-tools .ant-btn:disabled { color: var(--faint); }
 .home-toolbar .count { background: #173453; color: #96cffd; }
 .language-button:hover, .language-button[aria-expanded="true"] { background: var(--nav); color: var(--text); }
 .language-button svg:last-child, .more-tab svg { transform: rotate(90deg); }
@@ -140,12 +140,22 @@
 .home-summary button svg { color: #698aae; }
 .home-summary button:hover:enabled, .home-summary button:focus-visible { color: #9adaff; background: var(--accent-soft); }
 .home-summary button:hover svg { color: inherit; }
+/* Longer translations need space for the scene picker and station button. */
+@media (max-width: 1279px) {
+  .home-toolbar:not(:lang(zh)) .scene-save span { display: none; }
+}
+@media (max-width: 1099px) {
+  .home-toolbar:not(:lang(zh)) { gap: 12px; }
+  .home-toolbar:not(:lang(zh)) .language-button span,
+  .home-toolbar:not(:lang(zh)) .language-button svg:last-child { display: none; }
+  .home-toolbar:not(:lang(zh)) .language-button { min-width: 0; }
+}
 @media (max-width: 1000px) {
   .home-tab { font-size: 13px; padding-inline: 10px; gap: 6px; }
   .home-toolbar .scene-save span { display: none; }
   .home-toolbar .app-brand strong { font-size: 14px; }
 }
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   .home-toolbar .app-brand strong, .language-button span, .language-button svg:last-child { display: none; }
   .home-toolbar { gap: 12px; }
   .language-button::before { display: none; }
@@ -157,7 +167,7 @@
   .main-window .titlebar.pc .window-controls { position: static; height: auto; }
   .main-window .titlebar.mac .window-controls { padding-top: 0; }
   .home-toolbar .scene-select { width: 176px; }
-  .home-toolbar .batch-button span:not(.count) { display: none; }
+  .home-toolbar .batch-button span:not(.count), .home-toolbar .station-button span { display: none; }
   .home-tabs { gap: 3px; min-height: 43px; }
   .home-tab { padding-inline: 9px; }
 }
@@ -166,7 +176,7 @@
   .home-toolbar .scene-select .ant-select-prefix { display: none; }
   .home-toolbar { gap: 6px; padding-inline: 8px; }
   .home-toolbar .scene-selector, .home-tools { gap: 0; }
-  .home-toolbar .batch-button, .home-toolbar .scene-save, .home-toolbar .icon-button, .language-button {
+  .home-toolbar .batch-button, .home-toolbar .station-button, .home-toolbar .scene-save, .home-toolbar .icon-button, .language-button {
     width: 31px;
     padding-inline: 0;
     justify-content: center;

@@ -128,13 +128,13 @@ func TestPrecisionDFTimeTriggerInterval(t *testing.T) {
 }
 
 func TestPrecisionDFGNSSLayout(t *testing.T) {
-	m := &PrecisionDFModule{position: config.GPS{Lat: -31.25, Lng: -121.5}}
+	m := &PrecisionDFModule{position: config.GPS{Lat: -31.25, Lng: -121.5}, altitude: -12.375}
 	now := time.Unix(1700000000, 0).UTC()
 	b := m.gnssPayload(now)
 	if len(b) != 40 || binary.LittleEndian.Uint32(b[:4]) != 1 ||
 		math.Float64frombits(binary.LittleEndian.Uint64(b[4:12])) != -121.5 ||
 		math.Float64frombits(binary.LittleEndian.Uint64(b[12:20])) != -31.25 ||
-		math.Float32frombits(binary.LittleEndian.Uint32(b[20:24])) != 50 ||
+		math.Float32frombits(binary.LittleEndian.Uint32(b[20:24])) != -12.375 ||
 		math.Float32frombits(binary.LittleEndian.Uint32(b[28:32])) != -1 ||
 		binary.LittleEndian.Uint32(b[32:36]) != 12 || binary.LittleEndian.Uint32(b[36:40]) != 1700000000 {
 		t.Fatalf("invalid GNSS payload: %x", b)
